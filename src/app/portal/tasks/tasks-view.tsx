@@ -33,6 +33,9 @@ export function TasksView(p: Props) {
   const [sel, setSel] = useState<string | null>(p.openId);
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  // What needs attention first: you review, the developer fixes.
+  const order: DevTask["status"][] = p.isAdmin ? ["review", "changes", "doing", "todo", "done"] : ["changes", "doing", "todo", "review", "done"];
 
   // Opened from an email link (?open=…): show it, then tidy the address bar.
   useEffect(() => { if (p.openId) router.replace(`${base}/tasks`, { scroll: false }); }, [p.openId, base, router]);
@@ -101,58 +104,65 @@ export function TasksView(p: Props) {
         </label>
       </div>
 
-      <div className="-mx-1 overflow-x-auto px-1 pb-2">
-        <div className="grid min-w-[980px] grid-cols-5 items-start gap-2.5">
-          {COLUMNS.map((col) => {
-            const cards = shown.filter((t) => t.status === col.key)
-              .sort((a, b) => (col.key === "done" ? Date.parse(b.done_at ?? b.updated_at) - Date.parse(a.done_at ?? a.updated_at)
-                : (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || (a.priority === "high" ? -1 : 0) - (b.priority === "high" ? -1 : 0)));
-            return (
-              <section key={col.key} aria-label={col.label} className="flex min-h-[380px] flex-col gap-2 rounded-card p-2.5" style={{ background: col.bg }}>
-                <div className="flex items-center gap-1.5 px-1 pb-1 pt-0.5">
-                  <span className="size-2 rounded-full" style={{ background: col.dot }} />
-                  <h2 className="text-[13px] font-semibold">{col.label}</h2>
-                  <span className="text-xs text-slate">{cards.length}</span>
-                </div>
-                {(col.key === "done" ? cards.slice(0, 15) : cards).map((t) => {
+      <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} />
+
+      <div className="flex flex-col gap-5">
+        {order.map((key) => {
+          const col = COLUMNS.find((c) => c.key === key)!;
+          const rows = shown.filter((t) => t.status === key)
+            .sort((a, b) => (key === "done" ? Date.parse(b.done_at ?? b.updated_at) - Date.parse(a.done_at ?? a.updated_at)
+              : (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")));
+          if (!rows.length && key !== "todo") return null;
+          const limit = key === "done" && !showDone ? 5 : rows.length;
+          return (
+            <section key={key} aria-labelledby={`sec-${key}`} className="flex flex-col">
+              <div className="flex items-center gap-2 px-1 pb-2">
+                <span className="size-2 rounded-full" style={{ background: col.dot }} />
+                <h2 id={`sec-${key}`} className="text-[13px] font-semibold">{key === "review" && p.isAdmin ? "Waiting for your review" : col.label}</h2>
+                <span className="text-xs text-slate">{rows.length}</span>
+              </div>
+              <ul className="overflow-hidden rounded-card border border-line">
+                {rows.slice(0, limit).map((t) => {
                   const its = itemsOf.get(t.id) ?? [];
                   const d = its.filter((i) => i.done).length;
                   const od = isOverdue(t, p.now);
                   const notes = (eventsOf.get(t.id) ?? []).filter((e) => e.text).length;
                   const on = t.id === sel;
                   return (
-                    <button key={t.id} type="button" onClick={() => setSel(t.id)} aria-current={on ? "true" : undefined}
-                      className={`flex flex-col gap-1.5 rounded-[10px] border bg-white px-[11px] py-2.5 text-left transition-shadow hover:border-[#C9CDD6] hover:shadow-[0_2px_6px_rgba(0,3,33,0.06)] ${on ? "border-brand shadow-[0_0_0_2px_rgba(26,102,71,0.15)]" : "border-line"}`}>
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full px-[7px] py-px text-[11px] font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].short}</span>
-                        <span className="max-w-[120px] truncate text-[11px] text-slate">{(t.client_id && clientName[t.client_id]) || "No client"}</span>
-                        {t.priority === "high" && <span className="text-[11px] font-semibold text-[#B42318]">High</span>}
-                      </span>
-                      <span className="text-[13px] font-semibold leading-snug">{t.title}</span>
-                      {its.length > 0 && (
-                        <span className="flex items-center gap-1.5">
-                          <span className="h-1 flex-1 overflow-hidden rounded-full bg-[#EEF0F2]"><span className="block h-full bg-brand" style={{ width: `${Math.round((d / its.length) * 100)}%` }} /></span>
-                          <span className="text-[11px] tabular-nums text-slate">{d}/{its.length}</span>
+                    <li key={t.id} className="border-b border-[#F1F2F4] last:border-0">
+                      <button type="button" onClick={() => setSel(t.id)} aria-current={on ? "true" : undefined}
+                        className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sidebar ${on ? "bg-[#F4FAF6]" : ""}`}>
+                        <StatusMark status={t.status} />
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className={`truncate text-sm font-medium ${t.status === "done" ? "text-slate line-through decoration-[#C9CDD6]" : ""}`}>{t.title}</span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate">
+                            <span className="rounded-full px-1.5 text-[11px] font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].short}</span>
+                            <span>{(t.client_id && clientName[t.client_id]) || "No client"}</span>
+                            {its.length > 0 && <span className="tabular-nums">· {d}/{its.length} steps</span>}
+                            {notes > 0 && <span className="inline-flex items-center gap-0.5">· <Icon name="chat" size={11} />{notes}</span>}
+                          </span>
                         </span>
-                      )}
-                      <span className="flex items-center gap-2 text-[11px] text-slate">
-                        <span className={`whitespace-nowrap ${od ? "font-semibold text-[#B42318]" : ""}`}>{od ? `Late · ${dayLabel(t.due_date, p.now)}` : dayLabel(t.due_date, p.now)}</span>
-                        {(t.round > 1 || t.status === "changes") && <span className="whitespace-nowrap rounded-full bg-[#FCEBDD] px-1.5 font-semibold text-[#9A4A12]">Round {Math.max(1, t.round)}</span>}
-                        <span className="flex-1" />
-                        {notes > 0 && <span className="inline-flex items-center gap-0.5"><Icon name="chat" size={12} />{notes}</span>}
-                        {t.assignee && <span title={nameOf(t.assignee)} className="flex size-5 items-center justify-center rounded-full bg-[#E7DEF9] text-[9px] font-semibold text-[#3E2A7A]">{initials(person[t.assignee]?.name ?? "?")}</span>}
-                      </span>
-                    </button>
+                        {t.priority === "high" && t.status !== "done" && <span className="hidden text-xs font-semibold text-[#B42318] sm:inline">High</span>}
+                        {(t.round > 1 || t.status === "changes") && t.status !== "done" && <span className="whitespace-nowrap rounded-full bg-[#FCEBDD] px-2 py-0.5 text-[11px] font-semibold text-[#9A4A12]">Round {Math.max(1, t.round)}</span>}
+                        <span className={`w-[92px] whitespace-nowrap text-right text-xs ${od ? "font-semibold text-[#B42318]" : "text-slate"}`}>
+                          {t.status === "done" ? (t.done_at ? dayLabel(eatToday(Date.parse(t.done_at)), p.now) : "") : od ? `Late · ${dayLabel(t.due_date, p.now)}` : t.due_date ? dayLabel(t.due_date, p.now) : ""}
+                        </span>
+                        <span title={nameOf(t.assignee)} className={`flex size-6 flex-none items-center justify-center rounded-full text-[10px] font-semibold ${t.assignee ? "bg-[#E7DEF9] text-[#3E2A7A]" : "border border-dashed border-[#C9CDD6] text-slate"}`}>
+                          {t.assignee ? initials(person[t.assignee]?.name ?? "?") : "?"}
+                        </span>
+                      </button>
+                    </li>
                   );
                 })}
-                {cards.length === 0 && <p className="mx-1 my-2 text-xs text-[#8A8FA3]">Nothing here.</p>}
-                {col.key === "done" && cards.length > 15 && <p className="mx-1 text-xs text-slate">and {cards.length - 15} more</p>}
-              </section>
-            );
-          })}
-        </div>
+                {!rows.length && <li className="px-4 py-3 text-[13px] text-slate">Nothing to do. Add a task above.</li>}
+              </ul>
+              {key === "done" && rows.length > 5 && (
+                <button type="button" onClick={() => setShowDone((v) => !v)} className="mt-2 self-start px-1 text-[13px] font-medium text-brand">{showDone ? "Show fewer" : `Show all ${rows.length} done`}</button>
+              )}
+            </section>
+          );
+        })}
       </div>
-
       {cur && (
         <Drawer key={cur.id} t={cur} p={p} items={itemsOf.get(cur.id) ?? []} events={eventsOf.get(cur.id) ?? []} nameOf={nameOf}
           onClose={() => setSel(null)} onChanged={notify} />
@@ -162,6 +172,51 @@ export function TasksView(p: Props) {
           onCreated={(id, m) => { setCreating(false); setSel(id); notify(m); }} />
       )}
     </>
+  );
+}
+
+// A round mark like a to-do list's checkbox, showing where the task is.
+function StatusMark({ status }: { status: DevTask["status"] }) {
+  const tone = STATUS_TONE[status];
+  return (
+    <span title={STATUS_LABEL[status]} aria-label={STATUS_LABEL[status]}
+      className="flex size-5 flex-none items-center justify-center rounded-full border-[1.5px]"
+      style={{ borderColor: status === "todo" ? "#C9CDD6" : tone.fg, background: status === "done" ? tone.fg : status === "todo" ? "transparent" : tone.bg }}>
+      {status === "done" && <Icon name="check" size={12} className="text-white" />}
+      {status === "doing" && <span className="size-2 rounded-full" style={{ background: tone.fg }} />}
+      {status === "review" && <span style={{ color: tone.fg }} className="flex"><Icon name="eye" size={11} /></span>}
+      {status === "changes" && <span className="text-[11px] font-bold leading-none" style={{ color: tone.fg }}>!</span>}
+    </span>
+  );
+}
+
+// Type a fix, pick the client, press Enter: it's on the list.
+function QuickAdd({ p, defaultClient, onAdded }: { p: Props; defaultClient: string; onAdded: (m?: string) => void }) {
+  const dev = p.team.find((m) => !m.admin);
+  const [title, setTitle] = useState("");
+  const [clientId, setClientId] = useState(defaultClient);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const add = () => start(async () => {
+    setError(null);
+    if (!clientId) { setError("Choose the client first."); return; }
+    const r = await createTask({ kind: "fix", client_id: clientId, title, description: "", due_date: "", priority: "normal", assignee: dev?.id ?? p.me, links: "" });
+    if (!r.ok) { setError(r.error); return; }
+    setTitle("");
+    onAdded(`Added "${title.trim()}".`);
+  });
+  return (
+    <div className="flex flex-col gap-1.5">
+      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add(); }}>
+        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a quick fix… e.g. Change the phone number in the footer" aria-label="Quick fix" />
+        <Select value={clientId} onChange={(e) => setClientId(e.target.value)} aria-label="Client">
+          <option value="">Client…</option>
+          {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </Select>
+        <Button type="submit" variant="secondary" disabled={pending || !title.trim()}>Add</Button>
+      </form>
+      {error && <span role="alert" className="text-xs text-[#B42318]">{error}</span>}
+    </div>
   );
 }
 

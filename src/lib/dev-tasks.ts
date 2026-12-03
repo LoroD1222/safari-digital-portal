@@ -10,12 +10,17 @@ export type DevTask = {
   id: string; client_id: string | null; kind: TaskKind; title: string; description: string | null; status: TaskStatus;
   priority: Priority; due_date: string | null; assignee: string | null; round: number; links: TaskLink[];
   created_by: string | null; created_at: string; updated_at: string; done_at: string | null;
+  images?: string[];
 };
 export type TaskItem = { id: string; task_id: string; label: string; done: boolean; position: number };
 export type TaskEvent = {
   id: string; task_id: string; user_id: string | null; kind: "submitted" | "changes" | "approved" | "comment" | "status" | "created";
-  text: string | null; link: string | null; round: number | null; created_at: string;
+  text: string | null; link: string | null; round: number | null; created_at: string; images?: string[];
 };
+
+// Only pictures this portal uploaded (tasks/<uuid>.<ext> in the dev-task-files bucket).
+export const cleanImages = (v: unknown) => (Array.isArray(v) ? v : [])
+  .filter((p): p is string => typeof p === "string" && /^tasks\/[0-9a-f-]{36}\.(png|jpg|webp|gif)$/.test(p)).slice(0, 8);
 
 export const COLUMNS: { key: TaskStatus; label: string; dot: string; bg: string }[] = [
   { key: "todo", label: "To do", dot: "#8A8FA3", bg: "#F7F8F6" },

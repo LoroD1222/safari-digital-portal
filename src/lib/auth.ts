@@ -38,7 +38,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
 export async function requireAdmin() {
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
-  if (viewer.role !== "admin") redirect("/portal");
+  if (viewer.role !== "admin") redirect(viewer.role === "developer" ? "/dev" : "/portal");
   return viewer;
 }
 
@@ -46,5 +46,19 @@ export async function requireClient() {
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
   if (viewer.role === "admin") redirect("/admin");
+  if (viewer.role === "developer") redirect("/dev");
   return viewer;
+}
+
+// Dev tasks: admins, developers, and people on Safari Digital's own (internal) account.
+export async function requireTeam() {
+  const viewer = await getViewer();
+  if (!viewer) redirect("/login");
+  if (viewer.role === "admin" || viewer.role === "developer") return viewer;
+  if (viewer.clientId) {
+    const supabase = await createClient();
+    const { data } = await supabase.from("clients").select("is_internal").eq("id", viewer.clientId).maybeSingle();
+    if (data?.is_internal) return viewer;
+  }
+  redirect("/portal");
 }

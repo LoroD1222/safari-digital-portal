@@ -5,17 +5,18 @@ import { Alert, Button, Input, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useBase } from "@/lib/use-base";
 import {
-  COLUMNS, PRIORITY_LABEL, STATUS_LABEL, STATUS_TONE, TEMPLATES, avgRounds, dayLabel, eatToday, initials, isOverdue, linksText, whenLabel,
+  COLUMNS, PRIORITY_LABEL, STATUS_LABEL, STATUS_TONE, TEMPLATES, avgRounds, dayLabel, eatToday, initials, linksText, whenLabel,
   type DevTask, type Priority, type TaskEvent, type TaskItem, type TaskKind,
 } from "@/lib/dev-tasks";
 import {
   addComment, addItem, createTask, deleteTask, removeItem, reviewTask, setTaskStatus, submitTask, toggleItem, updateTask, type TaskInput,
 } from "./actions";
+import { ImagePicker, Thumbs, useTaskImages } from "./images";
 
 type Person = { id: string; name: string; admin: boolean };
 type Props = {
   now: number; me: string; isAdmin: boolean; tasks: DevTask[]; items: TaskItem[]; events: TaskEvent[];
-  clients: { id: string; name: string }[]; team: Person[]; openId: string | null;
+  clients: { id: string; name: string }[]; team: Person[]; openId: string | null; imageUrls: Record<string, string>;
 };
 type Res = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -56,7 +57,6 @@ export function TasksView(p: Props) {
 
   const shown = p.tasks.filter((t) => (kind === "all" || t.kind === kind) && (!client || t.client_id === client) && (!mine || t.assignee === p.me));
   const count = (s: DevTask["status"]) => p.tasks.filter((t) => t.status === s).length;
-  const overdue = p.tasks.filter((t) => isOverdue(t, p.now)).length;
   const month = eatToday(p.now).slice(0, 7);
   const doneThisMonth = p.tasks.filter((t) => t.status === "done" && t.done_at && eatToday(Date.parse(t.done_at)).startsWith(month));
   const avg = avgRounds(doneThisMonth);
@@ -78,7 +78,7 @@ export function TasksView(p: Props) {
       <section aria-label="Summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Ready for review" value={count("review")} note={p.isAdmin ? "Waiting for you" : "Waiting for Lovro"} color="#5B3FA6" />
         <Tile label="In progress" value={count("doing") + count("changes")} note={`${count("changes")} with changes requested`} />
-        <Tile label="Overdue" value={overdue} note="Past the due date" color={overdue ? "#B42318" : undefined} />
+        <Tile label="To do" value={count("todo")} note="Not started yet" />
         <Tile label="Done this month" value={doneThisMonth.length} note={avg ? `Avg. ${avg.toFixed(1)} review rounds` : "—"} />
       </section>
 
@@ -104,14 +104,17 @@ export function TasksView(p: Props) {
         </label>
       </div>
 
-      <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} />
+      {creating
+        ? <NewTask p={p} defaultClient={client} onClose={() => setCreating(false)} onCreated={(id, m) => { setCreating(false); setSel(id); notify(m); }} />
+        : <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} />}
 
+      <div className={cur ? "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_460px]" : ""}>
       <div className="flex flex-col gap-5">
         {order.map((key) => {
           const col = COLUMNS.find((c) => c.key === key)!;
           const rows = shown.filter((t) => t.status === key)
             .sort((a, b) => (key === "done" ? Date.parse(b.done_at ?? b.updated_at) - Date.parse(a.done_at ?? a.updated_at)
-              : (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")));
+              : (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1) || a.created_at.localeCompare(b.created_at)));
           if (!rows.length && key !== "todo") return null;
           const limit = key === "done" && !showDone ? 5 : rows.length;
           return (
@@ -125,7 +128,6 @@ export function TasksView(p: Props) {
                 {rows.slice(0, limit).map((t) => {
                   const its = itemsOf.get(t.id) ?? [];
                   const d = its.filter((i) => i.done).length;
-                  const od = isOverdue(t, p.now);
                   const notes = (eventsOf.get(t.id) ?? []).filter((e) => e.text).length;
                   const on = t.id === sel;
                   return (
@@ -144,9 +146,7 @@ export function TasksView(p: Props) {
                         </span>
                         {t.priority === "high" && t.status !== "done" && <span className="hidden text-xs font-semibold text-[#B42318] sm:inline">High</span>}
                         {(t.round > 1 || t.status === "changes") && t.status !== "done" && <span className="whitespace-nowrap rounded-full bg-[#FCEBDD] px-2 py-0.5 text-[11px] font-semibold text-[#9A4A12]">Round {Math.max(1, t.round)}</span>}
-                        <span className={`w-[92px] whitespace-nowrap text-right text-xs ${od ? "font-semibold text-[#B42318]" : "text-slate"}`}>
-                          {t.status === "done" ? (t.done_at ? dayLabel(eatToday(Date.parse(t.done_at)), p.now) : "") : od ? `Late · ${dayLabel(t.due_date, p.now)}` : t.due_date ? dayLabel(t.due_date, p.now) : ""}
-                        </span>
+                        {t.status === "done" && t.done_at && <span className="whitespace-nowrap text-xs text-slate">{dayLabel(eatToday(Date.parse(t.done_at)), p.now)}</span>}
                         <span title={nameOf(t.assignee)} className={`flex size-6 flex-none items-center justify-center rounded-full text-[10px] font-semibold ${t.assignee ? "bg-[#E7DEF9] text-[#3E2A7A]" : "border border-dashed border-[#C9CDD6] text-slate"}`}>
                           {t.assignee ? initials(person[t.assignee]?.name ?? "?") : "?"}
                         </span>
@@ -167,10 +167,7 @@ export function TasksView(p: Props) {
         <Drawer key={cur.id} t={cur} p={p} items={itemsOf.get(cur.id) ?? []} events={eventsOf.get(cur.id) ?? []} nameOf={nameOf}
           onClose={() => setSel(null)} onChanged={notify} />
       )}
-      {creating && (
-        <NewTask p={p} defaultClient={client} onClose={() => setCreating(false)}
-          onCreated={(id, m) => { setCreating(false); setSel(id); notify(m); }} />
-      )}
+      </div>
     </>
   );
 }
@@ -249,6 +246,7 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
   const [feedback, setFeedback] = useState("");
   const [comment, setComment] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const editImg = useTaskImages(), submitImg = useTaskImages(), reviewImg = useTaskImages(), commentImg = useTaskImages();
   const run = (fn: () => Promise<Res>, after?: () => void) => start(async () => {
     setError(null);
     const r = await fn();
@@ -274,9 +272,8 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-[rgba(0,3,33,0.18)]" onClick={onClose} />
-      <aside role="dialog" aria-modal="true" aria-label={t.title}
-        className="fixed inset-y-0 right-0 z-50 flex w-[480px] max-w-full flex-col gap-[18px] overflow-y-auto bg-white px-6 pb-8 pt-[22px] shadow-[-12px_0_40px_rgba(0,3,33,0.14)]">
+      <aside aria-label={t.title}
+        className="flex flex-col gap-[18px] rounded-card border border-line bg-white px-5 pb-6 pt-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
         <div className="flex items-center gap-2">
           <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].label}</span>
           <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: tone.bg, color: tone.fg }}>{STATUS_LABEL[t.status]}{t.round > 1 && t.status === "review" ? ` · round ${t.round}` : ""}</span>
@@ -291,8 +288,9 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
             <label className="flex flex-col gap-1 text-[13px] font-medium">What to do<Textarea rows={5} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
             <label className="flex flex-col gap-1 text-[13px] font-medium">Links<Textarea rows={3} value={form.links} onChange={(e) => setForm({ ...form, links: e.target.value })} placeholder={"Staging https://…\nFigma https://…"} />
               <span className="text-xs font-normal text-slate">One per line: a name, then the link.</span></label>
+            <ImagePicker img={editImg} label="Add images" />
             <div className="flex gap-2">
-              <Button className="h-9" disabled={pending} onClick={() => run(() => updateTask(t.id, form), () => setEditing(false))}>Save</Button>
+              <Button className="h-9" disabled={pending || editImg.uploading} onClick={() => run(() => updateTask(t.id, { ...form, images: editImg.paths }), () => { setEditing(false); editImg.clear(); })}>Save</Button>
               <Button variant="secondary" className="h-9" onClick={() => setEditing(false)}>Cancel</Button>
             </div>
           </div>
@@ -301,7 +299,7 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
         )}
 
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-2.5">
-          <label className="flex flex-col gap-1 text-[13px] font-medium">Client
+          <label className="col-span-2 flex flex-col gap-1 text-[13px] font-medium">Client
             <Select value={t.client_id ?? ""} disabled={pending} onChange={(e) => save({ client_id: e.target.value || null })}>
               {!t.client_id && <option value="">Choose…</option>}
               {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -312,9 +310,6 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
               <option value="">Nobody</option>
               {p.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
-          </label>
-          <label className="flex flex-col gap-1 text-[13px] font-medium">Due
-            <Input type="date" value={t.due_date ?? ""} disabled={pending} onChange={(e) => save({ due_date: e.target.value })} />
           </label>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={t.priority} disabled={pending} onChange={(e) => save({ priority: e.target.value as Priority })}>
@@ -336,6 +331,7 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
           <div className="flex flex-col gap-1">
             <h3 className="text-[13px] font-semibold">What to do</h3>
             <p className="whitespace-pre-line text-[13px] text-body">{t.description || "No description yet."}</p>
+            <Thumbs paths={t.images ?? []} urls={p.imageUrls} />
           </div>
         )}
 
@@ -371,8 +367,9 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
           <div className="flex flex-col gap-2.5 rounded-card border border-[#DCCFF6] bg-[#F4F0FC] p-3.5">
             <span className="text-sm font-semibold text-[#3E2A7A]">{t.status === "changes" ? "Fixed the feedback? Send it back for review" : "Send for review"}</span>
             <label className="flex flex-col gap-1 text-[13px] font-medium">Link to check<Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://staging…vercel.app" /></label>
-            <label className="flex flex-col gap-1 text-[13px] font-medium">What changed<Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What's done, what to look at, anything unfinished" /></label>
-            <div><button type="button" disabled={pending} onClick={() => run(() => submitTask(t.id, link, note), () => { setLink(""); setNote(""); })}
+            <label className="flex flex-col gap-1 text-[13px] font-medium">What changed<Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} onPaste={submitImg.onPaste} placeholder="What's done, what to look at, anything unfinished. Paste screenshots here." /></label>
+            <ImagePicker img={submitImg} label="Add screenshots" />
+            <div><button type="button" disabled={pending || submitImg.uploading} onClick={() => run(() => submitTask(t.id, link, note, submitImg.paths), () => { setLink(""); setNote(""); submitImg.clear(); })}
               className="h-[38px] rounded-control bg-[#5B3FA6] px-4 font-semibold text-white hover:bg-[#4A3290] disabled:opacity-60">Ready for review</button></div>
           </div>
         )}
@@ -381,10 +378,11 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
           <div className="flex flex-col gap-2.5 rounded-card border border-line bg-[#FBFCFA] p-3.5">
             <span className="text-sm font-semibold">Your review</span>
             {lastSubmit?.link && <a href={lastSubmit.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[13px] font-medium"><Icon name="external" size={13} />Open what to check</a>}
-            <Textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="What needs changing? Be specific: page, section, what you expected." aria-label="Feedback" />
+            <Textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} onPaste={reviewImg.onPaste} placeholder="What needs changing? Be specific: page, section, what you expected. Paste screenshots here." aria-label="Feedback" />
+            <ImagePicker img={reviewImg} label="Add screenshots" />
             <div className="flex flex-wrap items-center gap-2">
-              <Button className="h-[38px]" disabled={pending} onClick={() => run(() => reviewTask(t.id, "approve", feedback), () => setFeedback(""))}>Approve · mark done</Button>
-              <button type="button" disabled={pending || !feedback.trim()} onClick={() => run(() => reviewTask(t.id, "changes", feedback), () => setFeedback(""))}
+              <Button className="h-[38px]" disabled={pending || reviewImg.uploading} onClick={() => run(() => reviewTask(t.id, "approve", feedback, reviewImg.paths), () => { setFeedback(""); reviewImg.clear(); })}>Approve · mark done</Button>
+              <button type="button" disabled={pending || reviewImg.uploading || (!feedback.trim() && !reviewImg.paths.length)} onClick={() => run(() => reviewTask(t.id, "changes", feedback, reviewImg.paths), () => { setFeedback(""); reviewImg.clear(); })}
                 className="h-[38px] rounded-control border border-[#E8B98A] bg-white px-3.5 font-semibold text-[#9A4A12] hover:bg-[#FDF7EF] disabled:cursor-not-allowed disabled:opacity-50">Request changes</button>
             </div>
           </div>
@@ -406,13 +404,17 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
                     {e.link && <>{e.text ? "\n" : ""}<a href={e.link} target="_blank" rel="noopener noreferrer" className="break-all">{e.link}</a></>}
                   </div>
                 )}
+                {(e.images?.length ?? 0) > 0 && <Thumbs paths={e.images ?? []} urls={p.imageUrls} />}
               </div>
             </div>
           ))}
           {events.length === 0 && <p className="text-[13px] text-slate">Nothing yet.</p>}
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); run(() => addComment(t.id, comment), () => setComment("")); }}>
-            <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment…" aria-label="Comment" />
-            <Button variant="secondary" type="submit" disabled={pending || !comment.trim()}>Send</Button>
+          <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); run(() => addComment(t.id, comment, commentImg.paths), () => { setComment(""); commentImg.clear(); }); }}>
+            <div className="flex gap-2">
+              <Input value={comment} onChange={(e) => setComment(e.target.value)} onPaste={commentImg.onPaste} placeholder="Write a comment… (paste a screenshot too)" aria-label="Comment" />
+              <Button variant="secondary" type="submit" disabled={pending || commentImg.uploading || (!comment.trim() && !commentImg.paths.length)}>Send</Button>
+            </div>
+            <ImagePicker img={commentImg} label="Add image" />
           </form>
         </div>
 
@@ -438,18 +440,18 @@ function NewTask({ p, defaultClient, onClose, onCreated }: { p: Props; defaultCl
   });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const img = useTaskImages();
   const tpl = TEMPLATES.find((x) => x.key === v.template);
   const ok = !!v.client_id && !!v.title.trim();
   const save = () => start(async () => {
     setError(null);
-    const r = await createTask(v);
+    const r = await createTask({ ...v, images: img.paths });
     if (!r.ok) { setError(r.error); return; }
     onCreated(r.id, r.message);
   });
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(0,3,33,0.35)] px-4 py-12" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="new-task" onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-[600px] flex-col gap-3.5 rounded-[14px] bg-white p-[22px] shadow-[0_20px_50px_rgba(0,3,33,0.2)]">
+    <section aria-labelledby="new-task" className="flex flex-col gap-3.5 rounded-card border border-line bg-white p-5">
+      <div className="flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <h2 id="new-task" className="text-lg font-semibold">New task</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-control hover:bg-[#F1F2F4]"><Icon name="close" size={16} /></button>
@@ -487,19 +489,19 @@ function NewTask({ p, defaultClient, onClose, onCreated }: { p: Props; defaultCl
           </div>
         )}
         <label className="flex flex-col gap-1 text-[13px] font-medium">What to do
-          <Textarea rows={3} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="Pages, sections, the client's request, anything to know" />
+          <Textarea rows={3} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} onPaste={img.onPaste} placeholder="Pages, sections, the client's request, anything to know. You can paste a screenshot here." />
         </label>
+        <ImagePicker img={img} label="Add images" />
         <label className="flex flex-col gap-1 text-[13px] font-medium">Links <span className="font-normal text-slate">(optional)</span>
           <Textarea rows={2} value={v.links} onChange={(e) => setV({ ...v, links: e.target.value })} placeholder={"Brief https://…\nFigma https://…"} />
         </label>
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
           <label className="flex flex-col gap-1 text-[13px] font-medium">Assign to
             <Select value={v.assignee ?? ""} onChange={(e) => setV({ ...v, assignee: e.target.value || null })}>
               <option value="">Nobody</option>
               {p.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
           </label>
-          <label className="flex flex-col gap-1 text-[13px] font-medium">Due<Input type="date" value={v.due_date} onChange={(e) => setV({ ...v, due_date: e.target.value })} /></label>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={v.priority} onChange={(e) => setV({ ...v, priority: e.target.value as Priority })}>
               {(["normal", "high", "low"] as const).map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
@@ -509,9 +511,9 @@ function NewTask({ p, defaultClient, onClose, onCreated }: { p: Props; defaultCl
         {error && <Alert>{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={!ok || pending} onClick={save}>{pending ? "Adding…" : "Add task"}</Button>
+          <Button disabled={!ok || pending || img.uploading} onClick={save}>{pending ? "Adding…" : "Add task"}</Button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

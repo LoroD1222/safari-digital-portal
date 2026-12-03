@@ -20,6 +20,7 @@ export default async function Home() {
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
   if (viewer.role === "admin") redirect("/admin");
+  if (viewer.role === "developer") redirect("/dev");
 
   // New clients go straight into onboarding until they've submitted it.
   if (viewer.clientId) {

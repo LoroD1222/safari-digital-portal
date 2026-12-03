@@ -35,17 +35,34 @@ beforeAll(async () => {
   `);
 });
 
+describe("developer login", () => {
+  it("a developer (no client) can work on tasks, and sees no clients' data", async () => {
+    const D2 = "00000000-0000-0000-0000-0000000000d9";
+    await db.exec(`insert into auth.users (id, email) values ('${D2}', 'freelancer@x.com');
+      insert into public.profiles (id, email, role, client_id) values ('${D2}', 'freelancer@x.com', 'developer', null)
+        on conflict (id) do update set role = excluded.role, client_id = null;
+      insert into public.dev_tasks (title, images) values ('Landing page', '{tasks/00000000-0000-0000-0000-000000000001.png}');
+      insert into public.inquiries (client_id, customer_name, email) values ('${GT}', 'Guest', 'g@x.com');`);
+    await as(D2);
+    expect((await db.query(`select * from public.dev_tasks where title = 'Landing page'`)).rows).toHaveLength(1);
+    await db.exec(`insert into public.dev_task_events (task_id, kind, text, images) select id, 'comment', 'Done', '{tasks/00000000-0000-0000-0000-000000000002.png}' from public.dev_tasks where title = 'Landing page'`);
+    expect((await db.query(`select * from public.inquiries`)).rows).toHaveLength(0);
+    expect((await db.query(`select * from public.clients`)).rows).toHaveLength(0);
+    await as(null);
+  });
+});
+
 describe("dev tasks access", () => {
   it("the team and admins can work on tasks", async () => {
     await as(ADMIN);
     await db.exec(`insert into public.dev_tasks (client_id, kind, title, assignee) values ('${GT}', 'project', 'New website', '${DEV}')`);
     await as(DEV);
-    const [t] = (await db.query<{ id: string }>(`select id from public.dev_tasks`)).rows;
+    const [t] = (await db.query<{ id: string }>(`select id from public.dev_tasks where title = 'New website'`)).rows;
     expect(t).toBeTruthy();
     await db.exec(`insert into public.dev_task_items (task_id, label) values ('${t.id}', 'Build pages');
       update public.dev_tasks set status = 'review', round = 1 where id = '${t.id}';
       insert into public.dev_task_events (task_id, kind, text, round) values ('${t.id}', 'submitted', 'Ready', 1);`);
-    expect((await db.query(`select * from public.dev_task_events`)).rows).toHaveLength(1);
+    expect((await db.query(`select * from public.dev_task_events where kind = 'submitted'`)).rows).toHaveLength(1);
     await as(null);
   });
   it("a client sees nothing and can't add tasks", async () => {

@@ -6,8 +6,9 @@ import { usePathname } from "next/navigation";
 export function useBase() {
   const path = usePathname() ?? "";
   const admin = path.startsWith("/admin");
+  const dev = path.startsWith("/dev");
   return {
-    base: admin ? "/admin" : "/portal",
+    base: admin ? "/admin" : dev ? "/dev" : "/portal",
     admin,
     followups: admin ? "/admin/clients" : "/portal/followups",
     inquiry: (id: string) => (admin ? `/admin/inquiries/${id}` : `/portal/inquiries?open=${id}`),

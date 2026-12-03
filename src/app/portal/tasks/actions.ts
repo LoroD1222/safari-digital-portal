@@ -1,47 +1,49 @@
 "use server";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getPortalContext } from "@/lib/portal";
+import { requireTeam } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { emailConfigured, notifyStaff, send } from "@/lib/email";
 import { siteOrigin } from "@/lib/origin";
-import { TEMPLATES, parseLinks, type Priority, type TaskKind, type TaskStatus } from "@/lib/dev-tasks";
+import { TEMPLATES, cleanImages, parseLinks, type Priority, type TaskKind, type TaskStatus } from "@/lib/dev-tasks";
 
 type R<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
 
 async function ctx() {
-  const { company, viewer } = await getPortalContext(true);
-  if (!company?.is_internal) throw new Error("Dev tasks are only for Safari Digital's own team.");
+  const viewer = await requireTeam();
   return { viewer, isAdmin: viewer.role === "admin", supabase: await createClient() };
 }
 const migrate = (m: string) => (/dev_task|is_team/.test(m) && /exist|schema cache|function/i.test(m) ? "Run 0039_dev_tasks.sql in Supabase first." : m);
-const done = () => { revalidatePath("/portal/tasks"); revalidatePath("/admin/tasks"); };
+const done = () => { revalidatePath("/portal/tasks"); revalidatePath("/admin/tasks"); revalidatePath("/dev/tasks"); };
 const clean = (s: unknown, max: number) => String(s ?? "").trim().slice(0, max) || null;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-async function event(taskId: string, kind: string, text?: string | null, extra: { link?: string | null; round?: number } = {}) {
+async function event(taskId: string, kind: string, text?: string | null, extra: { link?: string | null; round?: number; images?: string[] } = {}) {
   const supabase = await createClient();
-  await supabase.from("dev_task_events").insert({ task_id: taskId, kind, text: clean(text, 5000), link: clean(extra.link, 500), round: extra.round ?? null });
+  const images = cleanImages(extra.images);
+  await supabase.from("dev_task_events").insert({ task_id: taskId, kind, text: clean(text, 5000), link: clean(extra.link, 500), round: extra.round ?? null, ...(images.length ? { images } : {}) });
 }
 
 // Emails go out after the response, so saving stays quick.
-async function emailPerson(userId: string | null, m: { subject: string; heading: string; intro: string; detail?: string | null; taskId: string; area: "admin" | "portal" }) {
+async function emailPerson(userId: string | null, m: { subject: string; heading: string; intro: string; detail?: string | null; taskId: string }) {
   if (!userId || !emailConfigured()) return;
-  const { data: p } = await createAdminClient().from("profiles").select("email").eq("id", userId).maybeSingle();
+  const { data: p } = await createAdminClient().from("profiles").select("email, role").eq("id", userId).maybeSingle();
   if (!p?.email) return;
+  // The link opens the task where this person works: /dev for developers, /admin for admins.
+  const area = p.role === "developer" ? "dev" : p.role === "admin" ? "admin" : "portal";
   const origin = await siteOrigin();
   after(async () => {
     await send([p.email as string], {
       subject: m.subject, heading: m.heading, intro: m.intro, detail: m.detail ?? null,
-      path: `/${m.area}/tasks?open=${m.taskId}`, button: "Open the task",
+      path: `/${area}/tasks?open=${m.taskId}`, button: "Open the task",
     }, origin);
   });
 }
 
 export type TaskInput = {
   kind: TaskKind; client_id: string | null; title: string; description: string; due_date: string; priority: Priority;
-  assignee: string | null; links: string; template?: string;
+  assignee: string | null; links: string; template?: string; images?: string[];
 };
 
 function validate(v: TaskInput) {
@@ -55,6 +57,7 @@ function validate(v: TaskInput) {
       kind: v.kind === "project" ? "project" : "fix", client_id: v.client_id, title, description: clean(v.description, 10000),
       due_date: v.due_date || null, priority: (["low", "normal", "high"] as const).includes(v.priority) ? v.priority : "normal",
       assignee: v.assignee || null, links: parseLinks(v.links ?? ""),
+      ...(cleanImages(v.images).length ? { images: cleanImages(v.images) } : {}),
     },
   };
 }
@@ -71,8 +74,8 @@ export async function createTask(v: TaskInput): Promise<R<{ id: string }>> {
   await event(id, "created");
   if (c.row.assignee && c.row.assignee !== viewer.id) {
     await emailPerson(c.row.assignee, {
-      subject: `New task: ${c.row.title}`, heading: "You have a new task", taskId: id, area: "portal",
-      intro: `${viewer.fullName ?? "Lovro"} added "${c.row.title}"${c.row.due_date ? `, due ${c.row.due_date}` : ""}.`, detail: c.row.description,
+      subject: `New task: ${c.row.title}`, heading: "You have a new task", taskId: id,
+      intro: `${viewer.fullName ?? "Lovro"} added "${c.row.title}".`, detail: c.row.description,
     });
   }
   done();
@@ -83,13 +86,14 @@ export async function updateTask(id: string, v: TaskInput): Promise<R> {
   const { viewer, supabase } = await ctx();
   const c = validate(v);
   if (!c.ok) return c;
-  const { data: before } = await supabase.from("dev_tasks").select("assignee, title").eq("id", id).maybeSingle();
-  const { kind: _kind, ...row } = c.row; // the size of a task doesn't change after it's made
+  const { data: before } = await supabase.from("dev_tasks").select("*").eq("id", id).maybeSingle();
+  const { kind: _kind, images: added, ...row } = c.row as typeof c.row & { images?: string[] }; // the size of a task doesn't change after it's made
   void _kind;
+  if (added?.length) Object.assign(row, { images: [...((before?.images as string[] | undefined) ?? []), ...added].slice(0, 20) });
   const { error } = await supabase.from("dev_tasks").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
   if (row.assignee && row.assignee !== before?.assignee && row.assignee !== viewer.id) {
-    await emailPerson(row.assignee, { subject: `Task for you: ${row.title}`, heading: "A task was given to you", intro: `"${row.title}" is now yours.`, taskId: id, area: "portal" });
+    await emailPerson(row.assignee, { subject: `Task for you: ${row.title}`, heading: "A task was given to you", intro: `"${row.title}" is now yours.`, taskId: id });
   }
   done();
   return { ok: true, message: "Saved." };
@@ -106,7 +110,7 @@ export async function setTaskStatus(id: string, status: Extract<TaskStatus, "tod
   return { ok: true };
 }
 
-export async function submitTask(id: string, link: string, note: string): Promise<R> {
+export async function submitTask(id: string, link: string, note: string, images: string[] = []): Promise<R> {
   const { viewer, supabase } = await ctx();
   const url = clean(link, 500);
   if (url && !/^https?:\/\/\S+$/i.test(url)) return { ok: false, error: "The link should start with https://" };
@@ -116,7 +120,7 @@ export async function submitTask(id: string, link: string, note: string): Promis
   const round = (t.round as number) + 1;
   const { error } = await supabase.from("dev_tasks").update({ status: "review", round, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
-  await event(id, "submitted", note, { link: url, round });
+  await event(id, "submitted", note, { link: url, round, images });
   const { data: client } = t.client_id ? await createAdminClient().from("clients").select("name").eq("id", t.client_id).maybeSingle() : { data: null };
   await notifyStaff({
     subject: `Ready for review: ${t.title}${round > 1 ? ` (round ${round})` : ""}`,
@@ -130,30 +134,30 @@ export async function submitTask(id: string, link: string, note: string): Promis
   return { ok: true, message: "Sent for review. You'll get an email with the feedback." };
 }
 
-export async function reviewTask(id: string, decision: "approve" | "changes", feedback: string): Promise<R> {
+export async function reviewTask(id: string, decision: "approve" | "changes", feedback: string, images: string[] = []): Promise<R> {
   const { isAdmin, supabase } = await ctx();
   if (!isAdmin) return { ok: false, error: "Only an admin can review tasks." };
   const text = clean(feedback, 5000);
-  if (decision === "changes" && !text) return { ok: false, error: "Write what needs changing." };
+  if (decision === "changes" && !text && !cleanImages(images).length) return { ok: false, error: "Write what needs changing, or add a picture." };
   const { data: t } = await supabase.from("dev_tasks").select("title, round, assignee").eq("id", id).maybeSingle();
   if (!t) return { ok: false, error: "Task not found." };
   const now = new Date().toISOString();
   const { error } = await supabase.from("dev_tasks").update(decision === "approve"
     ? { status: "done", done_at: now, updated_at: now } : { status: "changes", updated_at: now }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
-  await event(id, decision === "approve" ? "approved" : "changes", text, { round: t.round as number });
+  await event(id, decision === "approve" ? "approved" : "changes", text, { round: t.round as number, images });
   await emailPerson(t.assignee as string | null, decision === "approve"
-    ? { subject: `Approved: ${t.title}`, heading: "Your task was approved 🎉", intro: `"${t.title}" is done.`, detail: text, taskId: id, area: "portal" }
-    : { subject: `Changes requested: ${t.title}`, heading: "Feedback on your task", intro: `Lovro asked for changes on "${t.title}" (round ${t.round}).`, detail: text, taskId: id, area: "portal" });
+    ? { subject: `Approved: ${t.title}`, heading: "Your task was approved 🎉", intro: `"${t.title}" is done.`, detail: text, taskId: id }
+    : { subject: `Changes requested: ${t.title}`, heading: "Feedback on your task", intro: `Lovro asked for changes on "${t.title}" (round ${t.round}).`, detail: text, taskId: id });
   done();
   return { ok: true, message: decision === "approve" ? "Approved and marked done." : "Feedback sent to the developer." };
 }
 
-export async function addComment(id: string, text: string): Promise<R> {
+export async function addComment(id: string, text: string, images: string[] = []): Promise<R> {
   await ctx();
   const t = clean(text, 5000);
-  if (!t) return { ok: false, error: "Write a comment first." };
-  await event(id, "comment", t);
+  if (!t && !cleanImages(images).length) return { ok: false, error: "Write a comment or add a picture." };
+  await event(id, "comment", t, { images });
   done();
   return { ok: true };
 }

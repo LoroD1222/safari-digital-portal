@@ -1,5 +1,5 @@
 import { seoAmount, type SeoPlan } from "./seo-plan";
-export type Role = "admin" | "client";
+export type Role = "admin" | "client" | "developer";
 export type OnboardingStatus = "not_started" | "in_progress" | "submitted" | "being_reviewed" | "setup_complete";
 export type AccountStatus = "invited" | "active" | "paused";
 export type MarketingPackage = "growth" | "scale" | "partner";

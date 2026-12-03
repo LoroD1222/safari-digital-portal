@@ -43,6 +43,10 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
       const { count: callbacks } = await supabase.from("call_contacts").select("id", { count: "exact", head: true })
         .eq("client_id", company.id).eq("status", "callback").lte("next_call_at", new Date().toISOString());
       nav.push({ href: "/portal/calls", label: "Cold calling", icon: "phone", badge: callbacks ?? 0 });
+      // Tasks waiting on this person: given back with changes, or not started (0 until 0039 has run).
+      const { count: myTasks } = await supabase.from("dev_tasks").select("id", { count: "exact", head: true })
+        .eq("assignee", viewer.id).in("status", ["changes", "todo"]);
+      nav.push({ href: "/portal/tasks", label: "Dev tasks", icon: "code", badge: myTasks ?? 0 });
     }
     nav.push({ href: "/portal/followups", label: "Follow-ups", icon: "mail" });
     nav.push({ href: "/portal/requests", label: "Requests", icon: "message", badge: replies ?? 0 });

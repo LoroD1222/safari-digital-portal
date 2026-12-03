@@ -48,7 +48,6 @@ export const TEMPLATES: { key: string; label: string; items: string[] }[] = [
     "Content entered in Sanity",
     "Pages built from Sanity, updating when content is published",
     "Enquiry form connected to the portal (Safari Digital snippet)",
-    "SEO: titles, meta, sitemap, redirects from old URLs",
     "Speed and mobile check",
     "Client invited to Sanity and shown how to edit",
     "Domain connected and launch",

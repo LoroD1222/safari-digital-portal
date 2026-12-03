@@ -41,10 +41,13 @@ const SCRIPT = String.raw`(function () {
     var s = (l && l.textContent) || el.placeholder || el.getAttribute("aria-label") || el.name || "";
     return s.replace(/[\*:\s]+$/g, "").replace(/form_fields\[|\]|your-|wpforms\[fields\]\[/g, "").trim();
   }
+  // Order matters: the first rule that matches wins. Country and company come before "name",
+  // so fields like autocomplete="country-name" or "Company name" don't become the guest's name.
   var RULES = [
     ["email", /e-?mail/], ["phone", /phone|whats ?app|tel|mobile|simu/], ["first", /first ?name|fname|given/], ["last", /last ?name|lname|surname|family/],
+    ["country", /country|nationality|from where|nchi/], ["_extra", /company|business|organi[sz]ation|agency/],
     ["name", /name|jina/], ["travellers", /travell?ers|people|guests|adults|pax|persons|group size|how many/],
-    ["travel_dates", /date|arriv|depart|when|month|travel ?period/], ["country", /country|nationality|from where/],
+    ["travel_dates", /date|arriv|depart|when|month|travel ?period/],
     ["interested_in", /tour|safari|package|interest|trip|itinerar|destination|program/], ["message", /message|comment|inquir|enquir|question|request|details|notes|ujumbe/]
   ];
   var sent = {};
@@ -62,7 +65,7 @@ const SCRIPT = String.raw`(function () {
         var v = (el.value || "").trim(); if (!v) return;
         var desc = labelOf(el), field = type === "email" ? "email" : type === "tel" ? "phone" : null;
         if (!field) for (var i = 0; i < RULES.length; i++) if (RULES[i][1].test(desc)) { field = RULES[i][0]; break; }
-        if (field && !d[field]) d[field] = v.slice(0, 2000);
+        if (field && field !== "_extra" && !d[field]) d[field] = v.slice(0, 2000);
         else extra.push((prettyLabel(el) || "Field") + ": " + v.slice(0, 500));
       });
       if (!d.name && (d.first || d.last)) d.name = [d.first, d.last].filter(Boolean).join(" ");

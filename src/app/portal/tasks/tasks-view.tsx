@@ -32,7 +32,7 @@ export function TasksView(p: Props) {
   const [client, setClient] = useState("");
   const [mine, setMine] = useState(false);
   const [sel, setSel] = useState<string | null>(p.openId);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<null | { title: string; client: string; kind: TaskKind }>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   // What needs attention first: you review, the developer fixes.
@@ -70,7 +70,7 @@ export function TasksView(p: Props) {
           <h1 className="text-2xl font-semibold tracking-[-0.02em]">Dev tasks</h1>
           <p className="text-body">Websites, landing pages and fixes for each client. {p.isAdmin ? "The developer sends work for review; you approve it or ask for changes." : "Send work for review when it's ready; Lovro approves it or asks for changes."}</p>
         </div>
-        <Button className="h-9" onClick={() => setCreating(true)}>+ New task</Button>
+        <Button className="h-9" onClick={() => setCreating({ title: "", client, kind: "project" })}>+ New task</Button>
       </div>
 
       {toast && <Alert tone="success">{toast}</Alert>}
@@ -105,8 +105,8 @@ export function TasksView(p: Props) {
       </div>
 
       {creating
-        ? <NewTask p={p} defaultClient={client} onClose={() => setCreating(false)} onCreated={(id, m) => { setCreating(false); setSel(id); notify(m); }} />
-        : <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} />}
+        ? <NewTask p={p} start={creating} onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setSel(id); notify(m); }} />
+        : <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} onMore={(title, c) => setCreating({ title, client: c, kind: "fix" })} />}
 
       <div className={cur ? "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_460px]" : ""}>
       <div className="flex flex-col gap-5">
@@ -188,7 +188,7 @@ function StatusMark({ status }: { status: DevTask["status"] }) {
 }
 
 // Type a fix, pick the client, press Enter: it's on the list.
-function QuickAdd({ p, defaultClient, onAdded }: { p: Props; defaultClient: string; onAdded: (m?: string) => void }) {
+function QuickAdd({ p, defaultClient, onAdded, onMore }: { p: Props; defaultClient: string; onAdded: (m?: string) => void; onMore: (title: string, client: string) => void }) {
   const dev = p.team.find((m) => !m.admin);
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState(defaultClient);
@@ -212,6 +212,9 @@ function QuickAdd({ p, defaultClient, onAdded }: { p: Props; defaultClient: stri
         </Select>
         <Button type="submit" variant="secondary" disabled={pending || !title.trim()}>Add</Button>
       </form>
+      <button type="button" onClick={() => onMore(title, clientId)} className="self-start text-[13px] font-medium text-brand">
+        + More details: project or fix, description, images, links, who and priority
+      </button>
       {error && <span role="alert" className="text-xs text-[#B42318]">{error}</span>}
     </div>
   );
@@ -432,10 +435,10 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
   );
 }
 
-function NewTask({ p, defaultClient, onClose, onCreated }: { p: Props; defaultClient: string; onClose: () => void; onCreated: (id: string, m?: string) => void }) {
+function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { title: string; client: string; kind: TaskKind }; onClose: () => void; onCreated: (id: string, m?: string) => void }) {
   const dev = p.team.find((m) => !m.admin);
   const [v, setV] = useState<TaskInput>({
-    kind: "project", client_id: defaultClient || null, title: "", description: "", due_date: "", priority: "normal",
+    kind: init.kind, client_id: init.client || null, title: init.title, description: "", due_date: "", priority: "normal",
     assignee: dev?.id ?? p.me, links: "", template: "website",
   });
   const [error, setError] = useState<string | null>(null);
@@ -474,7 +477,7 @@ function NewTask({ p, defaultClient, onClose, onCreated }: { p: Props; defaultCl
           </Select>
         </label>
         <label className="flex flex-col gap-1 text-[13px] font-medium">Title
-          <Input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder={v.kind === "project" ? "e.g. New website, Kilimanjaro landing page" : "e.g. Fix the contact form on mobile"} />
+          <Input autoFocus value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder={v.kind === "project" ? "e.g. New website, Kilimanjaro landing page" : "e.g. Fix the contact form on mobile"} />
         </label>
         {v.kind === "project" && (
           <div className="flex flex-col gap-1 text-[13px] font-medium">Start from

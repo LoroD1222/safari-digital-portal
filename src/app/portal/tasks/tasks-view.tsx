@@ -366,6 +366,13 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
           </div>
         )}
 
+        {t.status === "doing" && (
+          <div className="flex items-center gap-3 rounded-card bg-[#F5F7FC] px-3.5 py-3">
+            <span className="flex-1 text-[13px] text-body">In progress.</span>
+            <Button variant="secondary" className="h-9" disabled={pending} onClick={() => run(() => setTaskStatus(t.id, "todo"))}>Stop working</Button>
+          </div>
+        )}
+
         {canSubmit && (
           <div className="flex flex-col gap-2.5 rounded-card border border-[#DCCFF6] bg-[#F4F0FC] p-3.5">
             <span className="text-sm font-semibold text-[#3E2A7A]">{t.status === "changes" ? "Fixed the feedback? Send it back for review" : "Send for review"}</span>

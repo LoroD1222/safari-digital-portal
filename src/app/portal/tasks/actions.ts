@@ -105,7 +105,7 @@ export async function setTaskStatus(id: string, status: Extract<TaskStatus, "tod
   if (status !== "todo" && status !== "doing") return { ok: false, error: "Not allowed." };
   const { error } = await supabase.from("dev_tasks").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
-  await event(id, "status", status === "doing" ? "Started working" : "Moved back to To do");
+  await event(id, "status", status === "doing" ? "Started working" : "Stopped working");
   done();
   return { ok: true };
 }

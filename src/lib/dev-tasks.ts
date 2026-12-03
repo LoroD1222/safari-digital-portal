@@ -39,7 +39,6 @@ export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", normal: 
 // Checklists a new project can start from.
 export const TEMPLATES: { key: string; label: string; items: string[] }[] = [
   { key: "website", label: "New website", items: [
-    "Sitemap and page list agreed with the client",
     "Content and photos collected from the client",
     "Design: homepage",
     "Design: inner pages (tours, about, contact)",

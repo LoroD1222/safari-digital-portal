@@ -38,7 +38,21 @@ export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", normal: 
 
 // Checklists a new project can start from.
 export const TEMPLATES: { key: string; label: string; items: string[] }[] = [
-  { key: "website", label: "New website", items: ["Sitemap and page list agreed", "Design: homepage", "Design: inner pages", "Build pages", "Contact form connected to the portal", "SEO titles, meta and sitemap", "Speed and mobile check", "Domain and launch"] },
+  { key: "website", label: "New website", items: [
+    "Sitemap and page list agreed with the client",
+    "Content and photos collected from the client",
+    "Design: homepage",
+    "Design: inner pages (tours, about, contact)",
+    "Next.js project set up (GitHub repo + Vercel preview)",
+    "Sanity CMS: studio and schemas (pages, tours, blog posts, site settings)",
+    "Content entered in Sanity",
+    "Pages built from Sanity, updating when content is published",
+    "Enquiry form connected to the portal (Safari Digital snippet)",
+    "SEO: titles, meta, sitemap, redirects from old URLs",
+    "Speed and mobile check",
+    "Client invited to Sanity and shown how to edit",
+    "Domain connected and launch",
+  ] },
   { key: "landing", label: "Landing page", items: ["Copy and offer agreed", "Design", "Build", "Form connected to the portal", "Facebook pixel / tracking", "Mobile check and launch"] },
   { key: "blank", label: "Blank", items: [] },
 ];

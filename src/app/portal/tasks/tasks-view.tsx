@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Input, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
@@ -35,8 +35,12 @@ export function TasksView(p: Props) {
   const [creating, setCreating] = useState<null | { title: string; client: string; kind: TaskKind }>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
-  // What needs attention first: you review, the developer fixes.
-  const order: DevTask["status"][] = p.isAdmin ? ["review", "changes", "doing", "todo", "done"] : ["changes", "doing", "todo", "review", "done"];
+  // Drag and drop between columns. Moves show at once, then the server catches up.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropOn, setDropOn] = useState<DevTask["status"] | null>(null);
+  const [moved, setMoved] = useState<Record<string, DevTask["status"]>>({});
+  const [focus, setFocus] = useState<null | "submit" | "review">(null);
+  const statusOf = (t: DevTask) => moved[t.id] ?? t.status;
 
   // Opened from an email link (?open=…): show it, then tidy the address bar.
   useEffect(() => { if (p.openId) router.replace(`${base}/tasks`, { scroll: false }); }, [p.openId, base, router]);
@@ -62,6 +66,41 @@ export function TasksView(p: Props) {
   const avg = avgRounds(doneThisMonth);
   const cur = p.tasks.find((t) => t.id === sel) ?? null;
   const notify = (m?: string) => { if (m) setToast(m); router.refresh(); };
+
+  // Which moves make sense: the developer moves work between To do and In progress (and back from
+  // Changes requested); "Ready for review" needs a note, and only admins move a review to Done or back.
+  const canDrop = (id: string, to: DevTask["status"]) => {
+    const t = p.tasks.find((x) => x.id === id);
+    if (!t) return false;
+    const from = statusOf(t);
+    if (from === to) return false;
+    if (to === "todo" || to === "doing") return from !== "done" && (from !== "review" || p.isAdmin);
+    if (to === "review") return from === "todo" || from === "doing" || from === "changes";
+    if (to === "done" || to === "changes") return p.isAdmin && from === "review";
+    return false;
+  };
+  const move = (id: string, to: "todo" | "doing") => {
+    setMoved((m) => ({ ...m, [id]: to }));
+    void setTaskStatus(id, to).then((r) => {
+      if (!r.ok) { setToast(r.error); setMoved((m) => { const n = { ...m }; delete n[id]; return n; }); }
+      router.refresh();
+    });
+  };
+  const drop = (id: string, to: DevTask["status"]) => {
+    if (!canDrop(id, to)) return;
+    if (to === "todo" || to === "doing") return move(id, to);
+    // These need a few words first: open the task at the right box.
+    setSel(id);
+    if (to === "review") { setFocus("submit"); setToast("Add the link and what changed, then press Ready for review."); return; }
+    if (to === "changes") { setFocus("review"); setToast("Write what needs changing, then press Request changes."); return; }
+    if (to === "done") {
+      setMoved((m) => ({ ...m, [id]: "done" }));
+      void reviewTask(id, "approve", "").then((r) => {
+        if (!r.ok) { setToast(r.error); setMoved((m) => { const n = { ...m }; delete n[id]; return n; }); } else setToast(r.message ?? "Approved.");
+        router.refresh();
+      });
+    }
+  };
 
   return (
     <>
@@ -108,82 +147,73 @@ export function TasksView(p: Props) {
         ? <NewTask p={p} start={creating} onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setSel(id); notify(m); }} />
         : <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} onMore={(title, c) => setCreating({ title, client: c, kind: "fix" })} />}
 
-      <div className={cur ? "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_460px]" : ""}>
-      <div className="flex flex-col gap-5">
-        {order.map((key) => {
-          const col = COLUMNS.find((c) => c.key === key)!;
-          const rows = shown.filter((t) => t.status === key)
-            .sort((a, b) => (key === "done" ? Date.parse(b.done_at ?? b.updated_at) - Date.parse(a.done_at ?? a.updated_at)
-              : (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1) || a.created_at.localeCompare(b.created_at)));
-          if (!rows.length && key !== "todo") return null;
-          const limit = key === "done" && !showDone ? 5 : rows.length;
-          return (
-            <section key={key} aria-labelledby={`sec-${key}`} className="flex flex-col">
-              <div className="flex items-center gap-2 px-1 pb-2">
-                <span className="size-2 rounded-full" style={{ background: col.dot }} />
-                <h2 id={`sec-${key}`} className="text-[13px] font-semibold">{key === "review" && p.isAdmin ? "Waiting for your review" : col.label}</h2>
-                <span className="text-xs text-slate">{rows.length}</span>
-              </div>
-              <ul className="overflow-hidden rounded-card border border-line">
-                {rows.slice(0, limit).map((t) => {
-                  const its = itemsOf.get(t.id) ?? [];
-                  const d = its.filter((i) => i.done).length;
-                  const notes = (eventsOf.get(t.id) ?? []).filter((e) => e.text).length;
-                  const on = t.id === sel;
-                  return (
-                    <li key={t.id} className="border-b border-[#F1F2F4] last:border-0">
-                      <button type="button" onClick={() => setSel(t.id)} aria-current={on ? "true" : undefined}
-                        className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sidebar ${on ? "bg-[#F4FAF6]" : ""}`}>
-                        <StatusMark status={t.status} />
-                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className={`truncate text-sm font-medium ${t.status === "done" ? "text-slate line-through decoration-[#C9CDD6]" : ""}`}>{t.title}</span>
-                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate">
-                            <span className="rounded-full px-1.5 text-[11px] font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].short}</span>
-                            <span>{(t.client_id && clientName[t.client_id]) || "No client"}</span>
-                            {its.length > 0 && <span className="tabular-nums">· {d}/{its.length} steps</span>}
-                            {notes > 0 && <span className="inline-flex items-center gap-0.5">· <Icon name="chat" size={11} />{notes}</span>}
-                          </span>
+      <div className={cur ? "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_440px]" : ""}>
+        <div className="-mx-1 min-w-0 overflow-x-auto px-1 pb-2">
+          <div className="grid min-w-[960px] grid-cols-5 items-start gap-2.5">
+            {COLUMNS.map((col) => {
+              const cards = shown.filter((t) => statusOf(t) === col.key)
+                .sort((a, b) => (col.key === "done" ? Date.parse(b.done_at ?? b.updated_at) - Date.parse(a.done_at ?? a.updated_at)
+                  : (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1) || a.created_at.localeCompare(b.created_at)));
+              const over = dropOn === col.key && !!dragId && canDrop(dragId, col.key);
+              return (
+                <section key={col.key} aria-label={col.label}
+                  onDragOver={(e) => { if (dragId && canDrop(dragId, col.key)) { e.preventDefault(); setDropOn(col.key); } }}
+                  onDragLeave={() => setDropOn((k) => (k === col.key ? null : k))}
+                  onDrop={(e) => { e.preventDefault(); setDropOn(null); if (dragId) drop(dragId, col.key); setDragId(null); }}
+                  className={`flex min-h-[420px] flex-col gap-2 rounded-card p-2.5 transition-shadow ${over ? "shadow-[inset_0_0_0_2px_#1A6647]" : ""}`} style={{ background: col.bg }}>
+                  <div className="flex items-center gap-1.5 px-1 pb-1 pt-0.5">
+                    <span className="size-2 rounded-full" style={{ background: col.dot }} />
+                    <h2 className="text-[13px] font-semibold">{col.key === "review" && p.isAdmin ? "Your review" : col.label}</h2>
+                    <span className="text-xs text-slate">{cards.length}</span>
+                  </div>
+                  {(col.key === "done" && !showDone ? cards.slice(0, 8) : cards).map((t) => {
+                    const its = itemsOf.get(t.id) ?? [];
+                    const d = its.filter((i) => i.done).length;
+                    const notes = (eventsOf.get(t.id) ?? []).filter((e) => e.text || (e.images?.length ?? 0) > 0).length;
+                    const on = t.id === sel;
+                    return (
+                      <button key={t.id} type="button" draggable
+                        onDragStart={(e) => { setDragId(t.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.id); }}
+                        onDragEnd={() => { setDragId(null); setDropOn(null); }}
+                        onClick={() => { setSel(t.id); setFocus(null); }} aria-current={on ? "true" : undefined}
+                        className={`flex cursor-grab flex-col gap-1.5 rounded-[10px] border bg-white px-[11px] py-2.5 text-left transition-shadow hover:border-[#C9CDD6] hover:shadow-[0_2px_6px_rgba(0,3,33,0.06)] active:cursor-grabbing ${on ? "border-brand shadow-[0_0_0_2px_rgba(26,102,71,0.15)]" : "border-line"} ${dragId === t.id ? "opacity-50" : ""}`}>
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full px-[7px] py-px text-[11px] font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].short}</span>
+                          <span className="max-w-[120px] truncate text-[11px] text-slate">{(t.client_id && clientName[t.client_id]) || "No client"}</span>
+                          {t.priority === "high" && t.status !== "done" && <span className="text-[11px] font-semibold text-[#B42318]">High</span>}
                         </span>
-                        {t.priority === "high" && t.status !== "done" && <span className="hidden text-xs font-semibold text-[#B42318] sm:inline">High</span>}
-                        {(t.round > 1 || t.status === "changes") && t.status !== "done" && <span className="whitespace-nowrap rounded-full bg-[#FCEBDD] px-2 py-0.5 text-[11px] font-semibold text-[#9A4A12]">Round {Math.max(1, t.round)}</span>}
-                        {t.status === "done" && t.done_at && <span className="whitespace-nowrap text-xs text-slate">{dayLabel(eatToday(Date.parse(t.done_at)), p.now)}</span>}
-                        <span title={nameOf(t.assignee)} className={`flex size-6 flex-none items-center justify-center rounded-full text-[10px] font-semibold ${t.assignee ? "bg-[#E7DEF9] text-[#3E2A7A]" : "border border-dashed border-[#C9CDD6] text-slate"}`}>
-                          {t.assignee ? initials(person[t.assignee]?.name ?? "?") : "?"}
+                        <span className="text-[13px] font-semibold leading-snug">{t.title}</span>
+                        {its.length > 0 && (
+                          <span className="flex items-center gap-1.5">
+                            <span className="h-1 flex-1 overflow-hidden rounded-full bg-[#EEF0F2]"><span className="block h-full bg-brand" style={{ width: `${Math.round((d / its.length) * 100)}%` }} /></span>
+                            <span className="text-[11px] tabular-nums text-slate">{d}/{its.length}</span>
+                          </span>
+                        )}
+                        <span className="flex items-center gap-2 text-[11px] text-slate">
+                          {(t.round > 1 || t.status === "changes") && t.status !== "done" && <span className="whitespace-nowrap rounded-full bg-[#FCEBDD] px-1.5 font-semibold text-[#9A4A12]">Round {Math.max(1, t.round)}</span>}
+                          {t.status === "done" && t.done_at && <span className="whitespace-nowrap">{dayLabel(eatToday(Date.parse(t.done_at)), p.now)}</span>}
+                          <span className="flex-1" />
+                          {notes > 0 && <span className="inline-flex items-center gap-0.5"><Icon name="chat" size={12} />{notes}</span>}
+                          {t.assignee && <span title={nameOf(t.assignee)} className="flex size-5 items-center justify-center rounded-full bg-[#E7DEF9] text-[9px] font-semibold text-[#3E2A7A]">{initials(person[t.assignee]?.name ?? "?")}</span>}
                         </span>
                       </button>
-                    </li>
-                  );
-                })}
-                {!rows.length && <li className="px-4 py-3 text-[13px] text-slate">Nothing to do. Add a task above.</li>}
-              </ul>
-              {key === "done" && rows.length > 5 && (
-                <button type="button" onClick={() => setShowDone((v) => !v)} className="mt-2 self-start px-1 text-[13px] font-medium text-brand">{showDone ? "Show fewer" : `Show all ${rows.length} done`}</button>
-              )}
-            </section>
-          );
-        })}
-      </div>
-      {cur && (
-        <Drawer key={cur.id} t={cur} p={p} items={itemsOf.get(cur.id) ?? []} events={eventsOf.get(cur.id) ?? []} nameOf={nameOf}
-          onClose={() => setSel(null)} onChanged={notify} />
-      )}
+                    );
+                  })}
+                  {cards.length === 0 && <p className="mx-1 my-2 text-xs text-[#8A8FA3]">{col.key === "doing" ? "Drag a task here when you start on it." : col.key === "review" ? "Drag a task here when it's ready to check." : "Nothing here."}</p>}
+                  {col.key === "done" && cards.length > 8 && (
+                    <button type="button" onClick={() => setShowDone((v) => !v)} className="mx-1 self-start text-xs font-medium text-brand">{showDone ? "Show fewer" : `Show all ${cards.length}`}</button>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </div>
+        {cur && (
+          <Drawer key={cur.id} t={cur} p={p} items={itemsOf.get(cur.id) ?? []} events={eventsOf.get(cur.id) ?? []} nameOf={nameOf}
+            focus={focus} onMove={(s) => move(cur.id, s)} onClose={() => setSel(null)} onChanged={notify} />
+        )}
       </div>
     </>
-  );
-}
-
-// A round mark like a to-do list's checkbox, showing where the task is.
-function StatusMark({ status }: { status: DevTask["status"] }) {
-  const tone = STATUS_TONE[status];
-  return (
-    <span title={STATUS_LABEL[status]} aria-label={STATUS_LABEL[status]}
-      className="flex size-5 flex-none items-center justify-center rounded-full border-[1.5px]"
-      style={{ borderColor: status === "todo" ? "#C9CDD6" : tone.fg, background: status === "done" ? tone.fg : status === "todo" ? "transparent" : tone.bg }}>
-      {status === "done" && <Icon name="check" size={12} className="text-white" />}
-      {status === "doing" && <span className="size-2 rounded-full" style={{ background: tone.fg }} />}
-      {status === "review" && <span style={{ color: tone.fg }} className="flex"><Icon name="eye" size={11} /></span>}
-      {status === "changes" && <span className="text-[11px] font-bold leading-none" style={{ color: tone.fg }}>!</span>}
-    </span>
   );
 }
 
@@ -235,9 +265,9 @@ const asInput = (t: DevTask): TaskInput => ({
   priority: t.priority, assignee: t.assignee, links: linksText(t.links ?? []),
 });
 
-function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
+function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged }: {
   t: DevTask; p: Props; items: TaskItem[]; events: TaskEvent[]; nameOf: (id: string | null) => string;
-  onClose: () => void; onChanged: (m?: string) => void;
+  focus: null | "submit" | "review"; onMove: (s: "todo" | "doing") => void; onClose: () => void; onChanged: (m?: string) => void;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -249,6 +279,12 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
   const [feedback, setFeedback] = useState("");
   const [comment, setComment] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null), feedbackRef = useRef<HTMLTextAreaElement>(null);
+  // Dropped on "Ready for review" or "Changes requested": jump to the box that needs filling in.
+  useEffect(() => {
+    const el = focus === "submit" ? noteRef.current : focus === "review" ? feedbackRef.current : null;
+    if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.focus({ preventScroll: true }); }
+  }, [focus]);
   const editImg = useTaskImages(), submitImg = useTaskImages(), reviewImg = useTaskImages(), commentImg = useTaskImages();
   const run = (fn: () => Promise<Res>, after?: () => void) => start(async () => {
     setError(null);
@@ -301,13 +337,25 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
           <h2 className="-mt-1.5 text-xl font-semibold leading-snug tracking-[-0.01em]">{t.title}</h2>
         )}
 
+        {(t.status === "todo" || t.status === "doing" || (t.status === "changes")) && (
+          <div role="group" aria-label="Move to" className="flex flex-wrap items-center gap-1.5 text-[13px]">
+            <span className="text-slate">Move to</span>
+            {(["todo", "doing"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={t.status === k} disabled={pending || t.status === k} onClick={() => onMove(k)}
+                className={`h-7 rounded-full border px-2.5 text-xs font-medium ${t.status === k ? "border-forest bg-forest text-white" : "border-field bg-white hover:border-[#C9CDD6]"}`}>{STATUS_LABEL[k]}</button>
+            ))}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-2.5">
-          <label className="col-span-2 flex flex-col gap-1 text-[13px] font-medium">Client
-            <Select value={t.client_id ?? ""} disabled={pending} onChange={(e) => save({ client_id: e.target.value || null })}>
-              {!t.client_id && <option value="">Choose…</option>}
-              {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </Select>
-          </label>
+          <div className="col-span-2 flex flex-col gap-1 text-[13px] font-medium">Client
+            {t.client_id
+              ? <span className="flex h-10 items-center rounded-control bg-sidebar px-3 font-normal">{p.clients.find((c) => c.id === t.client_id)?.name ?? "Unknown client"}</span>
+              : <Select value="" disabled={pending} onChange={(e) => save({ client_id: e.target.value || null })} aria-label="Client">
+                  <option value="">Choose…</option>
+                  {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>}
+          </div>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
             <Select value={t.assignee ?? ""} disabled={pending} onChange={(e) => save({ assignee: e.target.value || null })}>
               <option value="">Nobody</option>
@@ -359,25 +407,12 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
 
         {error && <Alert>{error}</Alert>}
 
-        {t.status === "todo" && (
-          <div className="flex items-center gap-3 rounded-card bg-sidebar px-3.5 py-3">
-            <span className="flex-1 text-[13px] text-body">Not started yet.</span>
-            <Button variant="secondary" className="h-9" disabled={pending} onClick={() => run(() => setTaskStatus(t.id, "doing"))}>Start working</Button>
-          </div>
-        )}
-
-        {t.status === "doing" && (
-          <div className="flex items-center gap-3 rounded-card bg-[#F5F7FC] px-3.5 py-3">
-            <span className="flex-1 text-[13px] text-body">In progress.</span>
-            <Button variant="secondary" className="h-9" disabled={pending} onClick={() => run(() => setTaskStatus(t.id, "todo"))}>Stop working</Button>
-          </div>
-        )}
 
         {canSubmit && (
           <div className="flex flex-col gap-2.5 rounded-card border border-[#DCCFF6] bg-[#F4F0FC] p-3.5">
             <span className="text-sm font-semibold text-[#3E2A7A]">{t.status === "changes" ? "Fixed the feedback? Send it back for review" : "Send for review"}</span>
             <label className="flex flex-col gap-1 text-[13px] font-medium">Link to check<Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://staging…vercel.app" /></label>
-            <label className="flex flex-col gap-1 text-[13px] font-medium">What changed<Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} onPaste={submitImg.onPaste} placeholder="What's done, what to look at, anything unfinished. Paste screenshots here." /></label>
+            <label className="flex flex-col gap-1 text-[13px] font-medium">What changed<Textarea ref={noteRef} rows={3} value={note} onChange={(e) => setNote(e.target.value)} onPaste={submitImg.onPaste} placeholder="What's done, what to look at, anything unfinished. Paste screenshots here." /></label>
             <ImagePicker img={submitImg} label="Add screenshots" />
             <div><button type="button" disabled={pending || submitImg.uploading} onClick={() => run(() => submitTask(t.id, link, note, submitImg.paths), () => { setLink(""); setNote(""); submitImg.clear(); })}
               className="h-[38px] rounded-control bg-[#5B3FA6] px-4 font-semibold text-white hover:bg-[#4A3290] disabled:opacity-60">Ready for review</button></div>
@@ -388,7 +423,7 @@ function Drawer({ t, p, items, events, nameOf, onClose, onChanged }: {
           <div className="flex flex-col gap-2.5 rounded-card border border-line bg-[#FBFCFA] p-3.5">
             <span className="text-sm font-semibold">Your review</span>
             {lastSubmit?.link && <a href={lastSubmit.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[13px] font-medium"><Icon name="external" size={13} />Open what to check</a>}
-            <Textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} onPaste={reviewImg.onPaste} placeholder="What needs changing? Be specific: page, section, what you expected. Paste screenshots here." aria-label="Feedback" />
+            <Textarea ref={feedbackRef} rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} onPaste={reviewImg.onPaste} placeholder="What needs changing? Be specific: page, section, what you expected. Paste screenshots here." aria-label="Feedback" />
             <ImagePicker img={reviewImg} label="Add screenshots" />
             <div className="flex flex-wrap items-center gap-2">
               <Button className="h-[38px]" disabled={pending || reviewImg.uploading} onClick={() => run(() => reviewTask(t.id, "approve", feedback, reviewImg.paths), () => { setFeedback(""); reviewImg.clear(); })}>Approve · mark done</Button>

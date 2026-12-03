@@ -89,6 +89,8 @@ export async function updateTask(id: string, v: TaskInput): Promise<R> {
   const { data: before } = await supabase.from("dev_tasks").select("*").eq("id", id).maybeSingle();
   const { kind: _kind, images: added, ...row } = c.row as typeof c.row & { images?: string[] }; // the size of a task doesn't change after it's made
   void _kind;
+  // The client is set once; after that it stays.
+  if (before?.client_id) Object.assign(row, { client_id: before.client_id });
   if (added?.length) Object.assign(row, { images: [...((before?.images as string[] | undefined) ?? []), ...added].slice(0, 20) });
   const { error } = await supabase.from("dev_tasks").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
@@ -101,11 +103,15 @@ export async function updateTask(id: string, v: TaskInput): Promise<R> {
 
 // Start working / put back in To do.
 export async function setTaskStatus(id: string, status: Extract<TaskStatus, "todo" | "doing">): Promise<R> {
-  const { supabase } = await ctx();
+  const { supabase, isAdmin } = await ctx();
   if (status !== "todo" && status !== "doing") return { ok: false, error: "Not allowed." };
+  const { data: cur } = await supabase.from("dev_tasks").select("status").eq("id", id).maybeSingle();
+  if (!cur) return { ok: false, error: "Task not found." };
+  if (cur.status === "done") return { ok: false, error: "This task is done." };
+  if (cur.status === "review" && !isAdmin) return { ok: false, error: "It's waiting for review. Lovro will approve it or send it back." };
   const { error } = await supabase.from("dev_tasks").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
-  await event(id, "status", status === "doing" ? "Started working" : "Stopped working");
+  await event(id, "status", status === "doing" ? "Moved to In progress" : "Moved to To do");
   done();
   return { ok: true };
 }

@@ -219,7 +219,7 @@ export function TasksView(p: Props) {
 
 // Type a fix, pick the client, press Enter: it's on the list.
 function QuickAdd({ p, defaultClient, onAdded, onMore }: { p: Props; defaultClient: string; onAdded: (m?: string) => void; onMore: (title: string, client: string) => void }) {
-  const dev = p.team.find((m) => !m.admin);
+  const dev = p.team.find((m) => !m.admin && /james/i.test(m.name)) ?? p.team.find((m) => !m.admin);
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState(defaultClient);
   const [error, setError] = useState<string | null>(null);
@@ -356,12 +356,9 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
                   {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </Select>}
           </div>
-          <label className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
-            <Select value={t.assignee ?? ""} disabled={pending} onChange={(e) => save({ assignee: e.target.value || null })}>
-              <option value="">Nobody</option>
-              {p.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </Select>
-          </label>
+          <div className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
+            <span className="flex h-10 items-center rounded-control bg-sidebar px-3 font-normal">{t.assignee ? nameOf(t.assignee) : "James (once he's invited)"}</span>
+          </div>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={t.priority} disabled={pending} onChange={(e) => save({ priority: e.target.value as Priority })}>
               {(["high", "normal", "low"] as const).map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
@@ -478,7 +475,7 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
 }
 
 function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { title: string; client: string; kind: TaskKind }; onClose: () => void; onCreated: (id: string, m?: string) => void }) {
-  const dev = p.team.find((m) => !m.admin);
+  const dev = p.team.find((m) => !m.admin && /james/i.test(m.name)) ?? p.team.find((m) => !m.admin);
   const [v, setV] = useState<TaskInput>({
     kind: init.kind, client_id: init.client || null, title: init.title, description: "", due_date: "", priority: "normal",
     assignee: dev?.id ?? p.me, links: "", template: "website",
@@ -541,12 +538,9 @@ function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { ti
           <Textarea rows={2} value={v.links} onChange={(e) => setV({ ...v, links: e.target.value })} placeholder={"Brief https://…\nFigma https://…"} />
         </label>
         <div className="grid grid-cols-2 gap-2.5">
-          <label className="flex flex-col gap-1 text-[13px] font-medium">Assign to
-            <Select value={v.assignee ?? ""} onChange={(e) => setV({ ...v, assignee: e.target.value || null })}>
-              <option value="">Nobody</option>
-              {p.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </Select>
-          </label>
+          <div className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
+            <span className="flex h-10 items-center rounded-control bg-sidebar px-3 font-normal">{dev?.name ?? "James"} (every task goes to him)</span>
+          </div>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={v.priority} onChange={(e) => setV({ ...v, priority: e.target.value as Priority })}>
               {(["normal", "high", "low"] as const).map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}

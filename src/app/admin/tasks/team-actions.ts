@@ -74,6 +74,8 @@ export async function inviteDeveloper(_: DevInviteState, form: FormData): Promis
   }
   const { error } = await admin.from("profiles").update({ role: "developer", client_id: null, ...(name ? { full_name: name } : {}) }).eq("id", userId);
   if (error) return { error: migrate(error.message) };
+  // Tasks nobody has yet go to the new developer (0041 assigns every new task to James).
+  await admin.from("dev_tasks").update({ assignee: userId }).is("assignee", null);
   const emailed = sendEmail ? await emailDeveloper(email, link, origin) : false;
   revalidatePath("/admin/tasks");
   return {

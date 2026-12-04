@@ -89,8 +89,9 @@ export async function updateTask(id: string, v: TaskInput): Promise<R> {
   const { data: before } = await supabase.from("dev_tasks").select("*").eq("id", id).maybeSingle();
   const { kind: _kind, images: added, ...row } = c.row as typeof c.row & { images?: string[] }; // the size of a task doesn't change after it's made
   void _kind;
-  // The client is set once; after that it stays.
+  // The client is set once; after that it stays. Every task stays with James (the developer).
   if (before?.client_id) Object.assign(row, { client_id: before.client_id });
+  Object.assign(row, { assignee: before?.assignee ?? row.assignee });
   if (added?.length) Object.assign(row, { images: [...((before?.images as string[] | undefined) ?? []), ...added].slice(0, 20) });
   const { error } = await supabase.from("dev_tasks").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };

@@ -52,6 +52,18 @@ describe("developer login", () => {
   });
 });
 
+describe("James gets every task", () => {
+  it("assigns new tasks to the developer called James, whatever was picked", async () => {
+    const J = "00000000-0000-0000-0000-0000000000da";
+    await db.exec(`insert into auth.users (id, email) values ('${J}', 'rodrissjames@x.com');
+      insert into public.profiles (id, email, role, full_name) values ('${J}', 'rodrissjames@x.com', 'developer', 'Rodriss James')
+        on conflict (id) do update set role = excluded.role, full_name = excluded.full_name;
+      insert into public.dev_tasks (title, assignee) values ('Fix footer', '${ADMIN}');`);
+    const [r] = (await db.query<{ assignee: string }>(`select assignee from public.dev_tasks where title = 'Fix footer'`)).rows;
+    expect(r.assignee).toBe(J);
+  });
+});
+
 describe("dev tasks access", () => {
   it("the team and admins can work on tasks", async () => {
     await as(ADMIN);

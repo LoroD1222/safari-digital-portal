@@ -1,11 +1,7 @@
 "use server";
-import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireTeam } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { emailConfigured, notifyStaff, send } from "@/lib/email";
-import { siteOrigin } from "@/lib/origin";
 import { TEMPLATES, cleanImages, parseLinks, type Priority, type TaskKind, type TaskStatus } from "@/lib/dev-tasks";
 
 type R<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
@@ -23,22 +19,6 @@ async function event(taskId: string, kind: string, text?: string | null, extra: 
   const supabase = await createClient();
   const images = cleanImages(extra.images);
   await supabase.from("dev_task_events").insert({ task_id: taskId, kind, text: clean(text, 5000), link: clean(extra.link, 500), round: extra.round ?? null, ...(images.length ? { images } : {}) });
-}
-
-// Emails go out after the response, so saving stays quick.
-async function emailPerson(userId: string | null, m: { subject: string; heading: string; intro: string; detail?: string | null; taskId: string }) {
-  if (!userId || !emailConfigured()) return;
-  const { data: p } = await createAdminClient().from("profiles").select("email, role").eq("id", userId).maybeSingle();
-  if (!p?.email) return;
-  // The link opens the task where this person works: /dev for developers, /admin for admins.
-  const area = p.role === "developer" ? "dev" : p.role === "admin" ? "admin" : "portal";
-  const origin = await siteOrigin();
-  after(async () => {
-    await send([p.email as string], {
-      subject: m.subject, heading: m.heading, intro: m.intro, detail: m.detail ?? null,
-      path: `/${area}/tasks?open=${m.taskId}`, button: "Open the task",
-    }, origin);
-  });
 }
 
 export type TaskInput = {
@@ -72,12 +52,6 @@ export async function createTask(v: TaskInput): Promise<R<{ id: string }>> {
   const items = c.row.kind === "project" ? TEMPLATES.find((t) => t.key === v.template)?.items ?? [] : [];
   if (items.length) await supabase.from("dev_task_items").insert(items.map((label, i) => ({ task_id: id, label, position: i })));
   await event(id, "created");
-  if (c.row.assignee && c.row.assignee !== viewer.id) {
-    await emailPerson(c.row.assignee, {
-      subject: `New task: ${c.row.title}`, heading: "You have a new task", taskId: id,
-      intro: `${viewer.fullName ?? "Lovro"} added "${c.row.title}".`, detail: c.row.description,
-    });
-  }
   done();
   return { ok: true, id, message: "Task added." };
 }
@@ -95,9 +69,6 @@ export async function updateTask(id: string, v: TaskInput): Promise<R> {
   if (added?.length) Object.assign(row, { images: [...((before?.images as string[] | undefined) ?? []), ...added].slice(0, 20) });
   const { error } = await supabase.from("dev_tasks").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
-  if (row.assignee && row.assignee !== before?.assignee && row.assignee !== viewer.id) {
-    await emailPerson(row.assignee, { subject: `Task for you: ${row.title}`, heading: "A task was given to you", intro: `"${row.title}" is now yours.`, taskId: id });
-  }
   done();
   return { ok: true, message: "Saved." };
 }
@@ -128,17 +99,8 @@ export async function submitTask(id: string, link: string, note: string, images:
   const { error } = await supabase.from("dev_tasks").update({ status: "review", round, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
   await event(id, "submitted", note, { link: url, round, images });
-  const { data: client } = t.client_id ? await createAdminClient().from("clients").select("name").eq("id", t.client_id).maybeSingle() : { data: null };
-  await notifyStaff({
-    subject: `Ready for review: ${t.title}${round > 1 ? ` (round ${round})` : ""}`,
-    heading: "A task is ready for your review",
-    intro: `${viewer.fullName ?? viewer.email} sent "${t.title}"${client?.name ? ` for ${client.name}` : ""} for review.`,
-    rows: [["Link to check", url], ["Round", String(round)]],
-    detail: clean(note, 5000),
-    path: `/admin/tasks?open=${id}`, button: "Review it",
-  });
   done();
-  return { ok: true, message: "Sent for review. You'll get an email with the feedback." };
+  return { ok: true, message: "Sent for review." };
 }
 
 export async function reviewTask(id: string, decision: "approve" | "changes", feedback: string, images: string[] = []): Promise<R> {
@@ -153,11 +115,8 @@ export async function reviewTask(id: string, decision: "approve" | "changes", fe
     ? { status: "done", done_at: now, updated_at: now } : { status: "changes", updated_at: now }).eq("id", id);
   if (error) return { ok: false, error: migrate(error.message) };
   await event(id, decision === "approve" ? "approved" : "changes", text, { round: t.round as number, images });
-  await emailPerson(t.assignee as string | null, decision === "approve"
-    ? { subject: `Approved: ${t.title}`, heading: "Your task was approved 🎉", intro: `"${t.title}" is done.`, detail: text, taskId: id }
-    : { subject: `Changes requested: ${t.title}`, heading: "Feedback on your task", intro: `Lovro asked for changes on "${t.title}" (round ${t.round}).`, detail: text, taskId: id });
   done();
-  return { ok: true, message: decision === "approve" ? "Approved and marked done." : "Feedback sent to the developer." };
+  return { ok: true, message: decision === "approve" ? "Approved and marked done." : "Feedback saved. James sees it on the task." };
 }
 
 export async function addComment(id: string, text: string, images: string[] = []): Promise<R> {

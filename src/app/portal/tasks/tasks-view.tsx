@@ -42,7 +42,7 @@ export function TasksView(p: Props) {
   const [focus, setFocus] = useState<null | "submit" | "review">(null);
   const statusOf = (t: DevTask) => moved[t.id] ?? t.status;
 
-  // Opened from an email link (?open=…): show it, then tidy the address bar.
+  // Opened from a link (?open=…): show it, then tidy the address bar.
   useEffect(() => { if (p.openId) router.replace(`${base}/tasks`, { scroll: false }); }, [p.openId, base, router]);
 
   const clientName = useMemo(() => Object.fromEntries(p.clients.map((c) => [c.id, c.name])), [p.clients]);
@@ -431,7 +431,7 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
           </div>
         )}
 
-        {t.status === "review" && !p.isAdmin && <p className="rounded-control bg-sidebar px-3.5 py-3 text-[13px] text-body">Sent for review. Lovro gets an email, and you get one back with his feedback.</p>}
+        {t.status === "review" && !p.isAdmin && <p className="rounded-control bg-sidebar px-3.5 py-3 text-[13px] text-body">Sent for review. Lovro will approve it or send it back with feedback here.</p>}
         {t.status === "done" && <p className="rounded-control bg-[#EEF7F1] px-3.5 py-3 text-[13px] text-forest">Approved and done{t.done_at ? ` · ${whenLabel(t.done_at, p.now)}` : ""}.</p>}
 
         <div className="flex flex-col gap-2.5">

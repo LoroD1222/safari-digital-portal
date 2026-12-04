@@ -20,6 +20,7 @@ async function emailDeveloper(email: string, link: string | null, origin: string
   if (!emailConfigured()) return false;
   const login = (process.env.PORTAL_URL?.replace(/\/$/, "") || origin) + "/login";
   return send([email], link ? {
+    toDeveloper: true,
     subject: "You're invited to Safari Digital's dev tasks",
     heading: "Welcome to Safari Digital",
     intro: "Lovro invited you to the Safari Digital portal as a developer. You'll see the websites, landing pages and fixes assigned to you, send them for review and get feedback there.",
@@ -27,6 +28,7 @@ async function emailDeveloper(email: string, link: string | null, origin: string
     path: "/login", url: link, button: "Set your password",
     footer: "The button works once and expires after 24 hours. If it has expired, ask Lovro for a new link.",
   } : {
+    toDeveloper: true,
     subject: "You now have developer access to the Safari Digital portal",
     heading: "You've been added as a developer",
     intro: "Sign in with your existing password to see your dev tasks.",
@@ -54,8 +56,9 @@ export async function inviteDeveloper(_: DevInviteState, form: FormData): Promis
   if (existing) {
     if (existing.role === "admin") return { error: "That email is a Safari Digital admin account. Admins already see Dev tasks." };
     if (existing.client_id) {
-      const { data: c } = await admin.from("clients").select("name").eq("id", existing.client_id).maybeSingle();
-      return { error: `That account is a portal login for ${c?.name ?? "a client"}. Remove it there first, or use another email.` };
+      // A login on Safari Digital's own account becomes a developer (and stops getting that account's emails).
+      const { data: c } = await admin.from("clients").select("name, is_internal").eq("id", existing.client_id).maybeSingle();
+      if (!c?.is_internal) return { error: `That account is a portal login for ${c?.name ?? "a client"}. Remove it there first, or use another email.` };
     }
     userId = existing.id as string;
     const { data: au } = await admin.auth.admin.getUserById(userId);
@@ -92,8 +95,7 @@ export async function newDeveloperLink(email: string): Promise<DevInviteState> {
   if (res.error) return { error: "Couldn't create a link. " + res.error.message };
   if (res.data.user) await needsPassword(res.data.user.id);
   const link = safeLink(origin, res.data.properties.hashed_token, "recovery");
-  const emailed = await emailDeveloper(email, link, origin);
-  return { ok: true, email, link, emailed, note: emailed ? `New link emailed to ${email}.` : "Copy the link below and send it to them." };
+  return { ok: true, email, link, emailed: false, note: "Copy the link below and send it to them (WhatsApp is fine)." };
 }
 
 // Take away developer access (their tasks stay; reassign them).

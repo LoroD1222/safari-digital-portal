@@ -22,6 +22,7 @@ export type Message = {
   attachments?: { filename: string; content: string }[]; // content = base64
   from?: string;                       // send from another verified address (e.g. the client's own domain)
   apiKey?: string;                     // with that address's Resend key
+  toDeveloper?: boolean;               // allowed to reach a developer (their invite only)
 };
 
 // Every valid address in "a@x.com, b@x.com; c@x.com", once each.
@@ -56,6 +57,13 @@ ${heading}<p style="margin:0 0 16px">${esc(m.intro)}</p>${table}${detail}
 
 export async function send(to: string[], m: Message, origin: string): Promise<boolean> {
   if (!emailConfigured() || to.length === 0) return false;
+  // Developers get no emails from the portal (only their invite, when asked for).
+  if (!m.toDeveloper) {
+    const { data: devs } = await createAdminClient().from("profiles").select("email").eq("role", "developer");
+    const blocked = new Set((devs ?? []).map((d) => String(d.email).toLowerCase()));
+    to = to.filter((e) => !blocked.has(e.trim().toLowerCase()));
+    if (!to.length) return false;
+  }
   const url = m.url ?? (process.env.PORTAL_URL?.replace(/\/$/, "") || origin) + m.path;
   const { html, text } = render(m, url);
   try {

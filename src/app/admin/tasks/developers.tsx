@@ -37,7 +37,7 @@ export function Developers({ devs }: { devs: Dev[] }) {
                 <span className="font-medium">{d.name}</span>
                 <span className="truncate text-xs text-slate">{d.email} · {d.signedIn ? "Signed in before" : "Hasn't set a password yet"}</span>
               </span>
-              <button type="button" disabled={pending} onClick={() => run(() => newDeveloperLink(d.email))} className="font-medium text-brand">Send a new link</button>
+              <button type="button" disabled={pending} onClick={() => run(() => newDeveloperLink(d.email))} className="font-medium text-brand">New link</button>
               {confirm === d.id
                 ? <span className="flex items-center gap-2">Remove access?
                     <button type="button" onClick={() => { setConfirm(null); run(() => removeDeveloper(d.id)); }} className="font-semibold text-[#B42318]">Remove</button>
@@ -54,7 +54,7 @@ export function Developers({ devs }: { devs: Dev[] }) {
             <label className="flex flex-col gap-1 text-[13px] font-medium">Name<Input name="name" placeholder="e.g. Rodriss" /></label>
             <label className="flex flex-col gap-1 text-[13px] font-medium">Email<Input name="email" type="email" required placeholder="developer@email.com" /></label>
           </div>
-          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="send_email" defaultChecked className="size-4 accent-[#1A6647]" />Email them the invite</label>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="send_email" className="size-4 accent-[#1A6647]" />Email them the invite <span className="text-slate">(otherwise copy the link and send it on WhatsApp)</span></label>
           <div className="flex gap-2">
             <Button type="submit" className="h-9" disabled={inviting}>{inviting ? "Inviting…" : "Invite"}</Button>
             {devs.length > 0 && <Button type="button" variant="secondary" className="h-9" onClick={() => setOpen(false)}>Cancel</Button>}

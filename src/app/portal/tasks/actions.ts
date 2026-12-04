@@ -43,7 +43,7 @@ function validate(v: TaskInput) {
 }
 
 export async function createTask(v: TaskInput): Promise<R<{ id: string }>> {
-  const { viewer, supabase } = await ctx();
+  const { supabase } = await ctx();
   const c = validate(v);
   if (!c.ok) return c;
   const { data, error } = await supabase.from("dev_tasks").insert(c.row).select("id").single();
@@ -57,7 +57,7 @@ export async function createTask(v: TaskInput): Promise<R<{ id: string }>> {
 }
 
 export async function updateTask(id: string, v: TaskInput): Promise<R> {
-  const { viewer, supabase } = await ctx();
+  const { supabase } = await ctx();
   const c = validate(v);
   if (!c.ok) return c;
   const { data: before } = await supabase.from("dev_tasks").select("*").eq("id", id).maybeSingle();
@@ -89,7 +89,7 @@ export async function setTaskStatus(id: string, status: Extract<TaskStatus, "tod
 }
 
 export async function submitTask(id: string, link: string, note: string, images: string[] = []): Promise<R> {
-  const { viewer, supabase } = await ctx();
+  const { supabase } = await ctx();
   const url = clean(link, 500);
   if (url && !/^https?:\/\/\S+$/i.test(url)) return { ok: false, error: "The link should start with https://" };
   const { data: t } = await supabase.from("dev_tasks").select("title, round, status, client_id").eq("id", id).maybeSingle();

@@ -91,7 +91,14 @@ export function TasksView(p: Props) {
     if (to === "todo" || to === "doing") return move(id, to);
     // These need a few words first: open the task at the right box.
     setSel(id);
-    if (to === "review") { setFocus("submit"); setToast("Add the link and what changed, then press Ready for review."); return; }
+    if (to === "review") {
+      setMoved((m) => ({ ...m, [id]: "review" }));
+      void submitTask(id, "", "").then((r) => {
+        if (!r.ok) { setToast(r.error); setMoved((m) => { const n = { ...m }; delete n[id]; return n; }); } else setToast(r.message ?? "Sent for review.");
+        router.refresh();
+      });
+      return;
+    }
     if (to === "changes") { setFocus("review"); setToast("Write what needs changing, then press Request changes."); return; }
     if (to === "done") {
       setMoved((m) => ({ ...m, [id]: "done" }));
@@ -274,18 +281,16 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<TaskInput>(asInput(t));
   const [step, setStep] = useState("");
-  const [link, setLink] = useState("");
-  const [note, setNote] = useState("");
   const [feedback, setFeedback] = useState("");
   const [comment, setComment] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const noteRef = useRef<HTMLTextAreaElement>(null), feedbackRef = useRef<HTMLTextAreaElement>(null);
+  const feedbackRef = useRef<HTMLTextAreaElement>(null);
   // Dropped on "Ready for review" or "Changes requested": jump to the box that needs filling in.
   useEffect(() => {
-    const el = focus === "submit" ? noteRef.current : focus === "review" ? feedbackRef.current : null;
+    const el = focus === "review" ? feedbackRef.current : null;
     if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.focus({ preventScroll: true }); }
   }, [focus]);
-  const editImg = useTaskImages(), submitImg = useTaskImages(), reviewImg = useTaskImages(), commentImg = useTaskImages();
+  const editImg = useTaskImages(), reviewImg = useTaskImages(), commentImg = useTaskImages();
   const run = (fn: () => Promise<Res>, after?: () => void) => start(async () => {
     setError(null);
     const r = await fn();
@@ -406,13 +411,9 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
 
 
         {canSubmit && (
-          <div className="flex flex-col gap-2.5 rounded-card border border-[#DCCFF6] bg-[#F4F0FC] p-3.5">
-            <span className="text-sm font-semibold text-[#3E2A7A]">{t.status === "changes" ? "Fixed the feedback? Send it back for review" : "Send for review"}</span>
-            <label className="flex flex-col gap-1 text-[13px] font-medium">Link to check<Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://staging…vercel.app" /></label>
-            <label className="flex flex-col gap-1 text-[13px] font-medium">What changed<Textarea ref={noteRef} rows={3} value={note} onChange={(e) => setNote(e.target.value)} onPaste={submitImg.onPaste} placeholder="What's done, what to look at, anything unfinished. Paste screenshots here." /></label>
-            <ImagePicker img={submitImg} label="Add screenshots" />
-            <div><button type="button" disabled={pending || submitImg.uploading} onClick={() => run(() => submitTask(t.id, link, note, submitImg.paths), () => { setLink(""); setNote(""); submitImg.clear(); })}
-              className="h-[38px] rounded-control bg-[#5B3FA6] px-4 font-semibold text-white hover:bg-[#4A3290] disabled:opacity-60">Ready for review</button></div>
+          <div>
+            <button type="button" disabled={pending} onClick={() => run(() => submitTask(t.id, "", ""))}
+              className="h-[38px] rounded-control bg-[#5B3FA6] px-4 font-semibold text-white hover:bg-[#4A3290] disabled:opacity-60">Ready for review</button>
           </div>
         )}
 

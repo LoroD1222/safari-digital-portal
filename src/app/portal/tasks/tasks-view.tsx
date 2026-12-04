@@ -5,7 +5,7 @@ import { Alert, Button, Input, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useBase } from "@/lib/use-base";
 import {
-  COLUMNS, PRIORITY_LABEL, STATUS_LABEL, STATUS_TONE, TEMPLATES, avgRounds, dayLabel, eatToday, initials, linksText, whenLabel,
+  COLUMNS, PRIORITY_LABEL, STATUS_LABEL, isUrgent, STATUS_TONE, TEMPLATES, avgRounds, dayLabel, eatToday, initials, linksText, whenLabel,
   type DevTask, type Priority, type TaskEvent, type TaskItem, type TaskKind,
 } from "@/lib/dev-tasks";
 import {
@@ -65,6 +65,7 @@ export function TasksView(p: Props) {
   const doneThisMonth = p.tasks.filter((t) => t.status === "done" && t.done_at && eatToday(Date.parse(t.done_at)).startsWith(month));
   const avg = avgRounds(doneThisMonth);
   const cur = p.tasks.find((t) => t.id === sel) ?? null;
+  const urgentOpen = p.tasks.filter((t) => isUrgent({ ...t, status: statusOf(t) }));
   const notify = (m?: string) => { if (m) setToast(m); router.refresh(); };
 
   // Which moves make sense: the developer moves work between To do and In progress (and back from
@@ -120,6 +121,18 @@ export function TasksView(p: Props) {
       </div>
 
       {toast && <Alert tone="success">{toast}</Alert>}
+
+      {urgentOpen.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-card border border-[#F3B1AA] bg-[#FFF1F0] px-4 py-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D92D20] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white"><Icon name="alert" size={12} />{urgentOpen.length} urgent</span>
+          {urgentOpen.slice(0, 4).map((t) => (
+            <button key={t.id} type="button" onClick={() => { setSel(t.id); setFocus(null); }} className="text-[13px] font-medium text-[#912018] underline decoration-[#F3B1AA] underline-offset-2 hover:decoration-[#912018]">
+              {t.title}{t.client_id && clientName[t.client_id] ? ` · ${clientName[t.client_id]}` : ""}
+            </button>
+          ))}
+          {urgentOpen.length > 4 && <span className="text-[13px] text-[#912018]">and {urgentOpen.length - 4} more</span>}
+        </div>
+      )}
 
       <section aria-label="Summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Ready for review" value={count("review")} note={p.isAdmin ? "Waiting for you" : "Waiting for Lovro"} color="#5B3FA6" />
@@ -178,16 +191,17 @@ export function TasksView(p: Props) {
                     const d = its.filter((i) => i.done).length;
                     const notes = (eventsOf.get(t.id) ?? []).filter((e) => e.text || (e.images?.length ?? 0) > 0).length;
                     const on = t.id === sel;
+                    const urgent = isUrgent(t);
                     return (
                       <button key={t.id} type="button" draggable
                         onDragStart={(e) => { setDragId(t.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.id); }}
                         onDragEnd={() => { setDragId(null); setDropOn(null); }}
                         onClick={() => { setSel(t.id); setFocus(null); }} aria-current={on ? "true" : undefined}
-                        className={`flex cursor-grab flex-col gap-1.5 rounded-[10px] border bg-white px-[11px] py-2.5 text-left transition-shadow hover:border-[#C9CDD6] hover:shadow-[0_2px_6px_rgba(0,3,33,0.06)] active:cursor-grabbing ${on ? "border-brand shadow-[0_0_0_2px_rgba(26,102,71,0.15)]" : "border-line"} ${dragId === t.id ? "opacity-50" : ""}`}>
+                        className={`flex cursor-grab flex-col gap-1.5 rounded-[10px] border px-[11px] py-2.5 text-left transition-shadow hover:shadow-[0_2px_6px_rgba(0,3,33,0.06)] active:cursor-grabbing ${urgent ? "border-l-4 border-[#F3B1AA] border-l-[#D92D20] bg-[#FFF6F5] hover:border-[#E8958C]" : "bg-white hover:border-[#C9CDD6]"} ${on ? "border-brand shadow-[0_0_0_2px_rgba(26,102,71,0.15)]" : urgent ? "" : "border-line"} ${dragId === t.id ? "opacity-50" : ""}`}>
+                        {urgent && <span className="inline-flex items-center gap-1 self-start rounded-full bg-[#D92D20] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white"><Icon name="alert" size={11} />Urgent</span>}
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded-full px-[7px] py-px text-[11px] font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].short}</span>
                           <span className="max-w-[120px] truncate text-[11px] text-slate">{(t.client_id && clientName[t.client_id]) || "No client"}</span>
-                          {t.priority === "high" && t.status !== "done" && <span className="text-[11px] font-semibold text-[#B42318]">High</span>}
                         </span>
                         <span className="text-[13px] font-semibold leading-snug">{t.title}</span>
                         {its.length > 0 && (
@@ -229,24 +243,29 @@ function QuickAdd({ p, defaultClient, onAdded, onMore }: { p: Props; defaultClie
   const dev = p.team.find((m) => !m.admin && /james/i.test(m.name)) ?? p.team.find((m) => !m.admin);
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState(defaultClient);
+  const [urgent, setUrgent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const add = () => start(async () => {
     setError(null);
     if (!clientId) { setError("Choose the client first."); return; }
-    const r = await createTask({ kind: "fix", client_id: clientId, title, description: "", due_date: "", priority: "normal", assignee: dev?.id ?? p.me, links: "" });
+    const r = await createTask({ kind: "fix", client_id: clientId, title, description: "", due_date: "", priority: urgent ? "high" : "normal", assignee: dev?.id ?? p.me, links: "" });
     if (!r.ok) { setError(r.error); return; }
-    setTitle("");
+    setTitle(""); setUrgent(false);
     onAdded(`Added "${title.trim()}".`);
   });
   return (
     <div className="flex flex-col gap-1.5">
-      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add(); }}>
+      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px_auto_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add(); }}>
         <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a quick fix… e.g. Change the phone number in the footer" aria-label="Quick fix" />
         <Select value={clientId} onChange={(e) => setClientId(e.target.value)} aria-label="Client">
           <option value="">Client…</option>
           {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </Select>
+        <button type="button" aria-pressed={urgent} onClick={() => setUrgent((u) => !u)} title="Mark as urgent"
+          className={`inline-flex h-10 items-center gap-1.5 rounded-control border px-3 text-[13px] font-semibold ${urgent ? "border-[#D92D20] bg-[#D92D20] text-white" : "border-field bg-white text-[#B42318] hover:border-[#E8958C]"}`}>
+          <Icon name="alert" size={14} />Urgent
+        </button>
         <Button type="submit" variant="secondary" disabled={pending || !title.trim()}>Add</Button>
       </form>
       <button type="button" onClick={() => onMore(title, clientId)} className="self-start text-[13px] font-medium text-brand">
@@ -352,6 +371,10 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
           </div>
         )}
 
+        {isUrgent(t) && (
+          <div className="flex items-center gap-2 rounded-control bg-[#D92D20] px-3 py-2 text-[13px] font-semibold text-white"><Icon name="alert" size={14} />Urgent: do this first</div>
+        )}
+
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-2.5">
           <div className="col-span-2 flex flex-col gap-1 text-[13px] font-medium">Client
             {t.client_id
@@ -366,7 +389,7 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
           </div>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={t.priority} disabled={pending} onChange={(e) => save({ priority: e.target.value as Priority })}>
-              {(["high", "normal", "low"] as const).map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
+              {(["high", "normal", "low"] as const).map((x) => <option key={x} value={x}>{x === "high" ? "🔴 Urgent" : PRIORITY_LABEL[x]}</option>)}
             </Select>
           </label>
         </div>
@@ -544,7 +567,7 @@ function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { ti
           </div>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={v.priority} onChange={(e) => setV({ ...v, priority: e.target.value as Priority })}>
-              {(["normal", "high", "low"] as const).map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
+              {(["normal", "high", "low"] as const).map((x) => <option key={x} value={x}>{x === "high" ? "🔴 Urgent" : PRIORITY_LABEL[x]}</option>)}
             </Select>
           </label>
         </div>

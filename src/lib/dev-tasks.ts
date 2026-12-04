@@ -34,7 +34,8 @@ export const STATUS_TONE: Record<TaskStatus, { bg: string; fg: string }> = {
   todo: { bg: "#F1F2F4", fg: "#4A4F63" }, doing: { bg: "#E8EEFB", fg: "#3450A6" }, review: { bg: "#EDE7FA", fg: "#5B3FA6" },
   changes: { bg: "#FCEBDD", fg: "#9A4A12" }, done: { bg: "#E3F4EA", fg: "#1A6647" },
 };
-export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };
+export const PRIORITY_LABEL: Record<Priority, string> = { high: "Urgent", normal: "Normal", low: "Low" };
+export const isUrgent = (t: { priority: Priority; status: string }) => t.priority === "high" && t.status !== "done";
 
 // Checklists a new project can start from.
 export const TEMPLATES: { key: string; label: string; items: string[] }[] = [

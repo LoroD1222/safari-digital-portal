@@ -53,7 +53,7 @@ export const TEMPLATES: { key: string; label: string; items: string[] }[] = [
     "Client invited to Sanity and shown how to edit",
     "Domain connected and launch",
   ] },
-  { key: "landing", label: "Landing page", items: ["Copy and offer agreed", "Design", "Build", "Form connected to the portal", "Facebook pixel / tracking", "Mobile check and launch"] },
+  { key: "landing", label: "Landing page", items: ["Copy and offer agreed", "Design", "Build"] },
   { key: "blank", label: "Blank", items: [] },
 ];
 

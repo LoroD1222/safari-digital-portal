@@ -71,7 +71,7 @@ export default async function InquiriesPage(props: PageProps<"/portal/inquiries"
       <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3.5">
         <Stat label="Total inquiries" value={rows.length} note={`${label} · all sources`} />
         <Stat label="New inquiries" value={rows.filter((r) => r.status === "new").length} note="Not contacted yet" />
-        <Stat label="Confirmed bookings" value={booked} note={rows.length ? `${Math.round((booked / rows.length) * 100)}% of inquiries` : "—"} />
+        <Stat label="Confirmed bookings" value={booked} />
         {company.marketing_package && (
           <Stat label="Cost per Meta Ads inquiry" value={spend && metaN ? money(Math.round((spend / metaN) * 100) / 100) : "—"}
             note={spend && metaN ? `${money(spend)} ad spend ÷ ${metaN} Meta Ads inquiries${rolling ? ` · ${monthName} so far (ads are reported per month)` : ""}` : `Shown once ${monthName} ad spend is reported`} />

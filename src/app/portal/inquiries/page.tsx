@@ -34,7 +34,6 @@ export default async function InquiriesPage(props: PageProps<"/portal/inquiries"
       : Promise.resolve({ data: null }),
   ]);
   const rows = (data ?? []) as Inquiry[];
-  const booked = rows.filter((r) => r.status === "booked").length;
   const spend = rep ? Number(rep.meta_spend) : 0;
   const metaN = rep?.meta_inquiries ?? 0;
   const monthName = month.label.split(" ")[0];
@@ -71,7 +70,6 @@ export default async function InquiriesPage(props: PageProps<"/portal/inquiries"
       <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3.5">
         <Stat label="Total inquiries" value={rows.length} note={`${label} · all sources`} />
         <Stat label="New inquiries" value={rows.filter((r) => r.status === "new").length} note="Not contacted yet" />
-        <Stat label="Confirmed bookings" value={booked} />
         {company.marketing_package && (
           <Stat label="Cost per Meta Ads inquiry" value={spend && metaN ? money(Math.round((spend / metaN) * 100) / 100) : "—"}
             note={spend && metaN ? `${money(spend)} ad spend ÷ ${metaN} Meta Ads inquiries${rolling ? ` · ${monthName} so far (ads are reported per month)` : ""}` : `Shown once ${monthName} ad spend is reported`} />

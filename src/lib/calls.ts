@@ -32,7 +32,7 @@ export const STATUS_LABEL: Record<CallStatus, string> = {
 };
 export const OPEN_STATUSES: CallStatus[] = ["new", "retry", "callback"];
 // Reached = someone picked up and talked to us.
-export const REACHED: Outcome[] = ["callback", "interested", "not_interested"];
+export const REACHED: Outcome[] = ["callback", "video_sent", "interested", "not_interested"];
 export const CLAIM_MINUTES = 15;
 
 // ───────────── Phone numbers ─────────────

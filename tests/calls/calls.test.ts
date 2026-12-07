@@ -156,3 +156,14 @@ describe("video follow-up", () => {
     expect(videoWhatsapp(null)).toBe(VIDEO_WHATSAPP);
   });
 });
+
+describe("video sent counts as picked up", () => {
+  it("is reached in the stats, including calls logged before", async () => {
+    const { callStats } = await import("@/lib/calls");
+    const s = callStats([
+      { outcome: "video_sent", created_at: "2026-12-07T07:00:00Z", list_id: "l", contact_id: "a" },
+      { outcome: "no_answer", created_at: "2026-12-07T07:10:00Z", list_id: "l", contact_id: "b" },
+    ], { from: 0 });
+    expect(s.reached).toBe(1);
+  });
+});

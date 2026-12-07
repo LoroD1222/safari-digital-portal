@@ -68,7 +68,7 @@ export default async function CallsPage(props: PageProps<"/portal/calls">) {
       logs={logs.data}
       dnc={dnc.data}
       settings={{
-        default_script: s?.default_script ?? null, daily_target: s?.daily_target ?? 40, whatsapp_intro: s?.whatsapp_intro ?? null, interested_subject: s?.interested_subject ?? null,
+        default_script: s?.default_script ?? null, video_script: s?.video_script ?? null, video_whatsapp: s?.video_whatsapp ?? null, daily_target: s?.daily_target ?? 40, whatsapp_intro: s?.whatsapp_intro ?? null, interested_subject: s?.interested_subject ?? null,
         interested_body: s?.interested_body ?? null, case_study_url: s?.case_study_url ?? null, case_study_name: s?.case_study_name ?? null,
       }}
       sender={{

@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Input, Textarea } from "@/components/ui";
-import { DEFAULT_BODY, DEFAULT_SCRIPT, DEFAULT_SUBJECT, whatsappIntro, prettyPhone, shortDay, eatDate, type CallSettings } from "@/lib/calls";
+import { DEFAULT_BODY, DEFAULT_SCRIPT, DEFAULT_SUBJECT, VIDEO_SCRIPT, VIDEO_WHATSAPP, mainScript, whatsappIntro, prettyPhone, shortDay, eatDate, type CallSettings } from "@/lib/calls";
 import { addDnc, removeDnc, saveCallSettings } from "./actions";
 import { useBase } from "@/lib/use-base";
 import type { Dnc, Sender } from "./calls-view";
@@ -14,7 +14,7 @@ export function SettingsTab({ settings, dnc, sender, onToast }: { settings: Call
   const router = useRouter();
   const { followups } = useBase();
   const [v, setV] = useState({
-    default_script: settings.default_script ?? DEFAULT_SCRIPT, daily_target: String(settings.daily_target), whatsapp_intro: whatsappIntro(settings.whatsapp_intro),
+    default_script: mainScript(settings.default_script), video_script: settings.video_script ?? VIDEO_SCRIPT, video_whatsapp: settings.video_whatsapp ?? VIDEO_WHATSAPP, daily_target: String(settings.daily_target), whatsapp_intro: whatsappIntro(settings.whatsapp_intro),
     interested_subject: settings.interested_subject ?? DEFAULT_SUBJECT, interested_body: settings.interested_body ?? DEFAULT_BODY,
     case_study_url: settings.case_study_url ?? "", case_study_name: settings.case_study_name ?? "",
   });
@@ -39,12 +39,30 @@ export function SettingsTab({ settings, dnc, sender, onToast }: { settings: Call
         {error && <Alert>{error}</Alert>}
         <section className="flex flex-col gap-3 rounded-card border border-line p-5">
           <div>
-            <h2 className="text-[15px] font-semibold">Call script</h2>
-            <p className="text-[13px] text-slate">Shown next to every call. A list can have its own script instead (Lists › Name &amp; script).</p>
+            <h2 className="text-[15px] font-semibold">First call script</h2>
+            <p className="text-[13px] text-slate">Shown on every first call. A list can have its own script instead (Lists › Name &amp; script).</p>
           </div>
           <Textarea rows={16} value={v.default_script} onChange={set("default_script")} className="text-[13px]" />
           <span className="text-xs text-slate">Leave a blank line between steps; the first line of each step is its title. Put what the client might say in brackets. Tags: {TAGS}</span>
           {v.default_script !== DEFAULT_SCRIPT && <button type="button" onClick={() => setV((x) => ({ ...x, default_script: DEFAULT_SCRIPT }))} className="self-start text-[13px] font-medium text-brand">Reset to the standard script</button>}
+        </section>
+
+        <section className="flex flex-col gap-3 rounded-card border border-line p-5">
+          <div>
+            <h2 className="text-[15px] font-semibold">Follow-up script after the video</h2>
+            <p className="text-[13px] text-slate">Shown instead of the first call script when you call someone you sent the video to.</p>
+          </div>
+          <Textarea rows={16} value={v.video_script} onChange={set("video_script")} className="text-[13px]" />
+          {v.video_script !== VIDEO_SCRIPT && <button type="button" onClick={() => setV((x) => ({ ...x, video_script: VIDEO_SCRIPT }))} className="self-start text-[13px] font-medium text-brand">Reset to the standard script</button>}
+        </section>
+
+        <section className="flex flex-col gap-3 rounded-card border border-line p-5">
+          <div>
+            <h2 className="text-[15px] font-semibold">WhatsApp with the video</h2>
+            <p className="text-[13px] text-slate">After &ldquo;Video sent&rdquo; you get a button that opens WhatsApp with this message. {"{{callback_time}}"} becomes the day and time you agreed.</p>
+          </div>
+          <Textarea rows={6} value={v.video_whatsapp} onChange={set("video_whatsapp")} />
+          <span className="text-xs text-slate">Tags: {TAGS} {"{{callback_time}}"}</span>
         </section>
 
         <section className="flex flex-col gap-3 rounded-card border border-line p-5">

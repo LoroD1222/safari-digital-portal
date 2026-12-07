@@ -55,8 +55,8 @@ describe("reading lists", () => {
 describe("scripts", () => {
   it("fills tags and splits the script into steps", () => {
     const steps = scriptSteps(fillTemplate(DEFAULT_SCRIPT, { company: "Kibo Safaris" }));
-    expect(steps[0]).toEqual({ title: "Open", say: "Hello, good morning. Am I speaking with the owner of Kibo Safaris?\n(Client: Yes.)" });
-    expect(steps.map((s) => s.title)).toContain("Question");
+    expect(steps[0]).toEqual({ title: "Open", say: "Hello, good morning. Am I speaking with the owner of Kibo Safaris?\n(Wait for their answer.)" });
+    expect(steps.map((s) => s.title)).toContain("Introduce the video");
     expect(fillTemplate("Hi {{first_name}}, {{agent_name}} here", { contact: null, agent: "Christina" })).toBe("Hi, Christina here");
     expect(fillTemplate("Hi {{first_name}}", { contact: "neema kileo" })).toBe("Hi Neema");
   });
@@ -135,5 +135,22 @@ describe("the real export format", () => {
     expect(r.rows.map((x) => [x.company, x.phone, x.other_phone])).toEqual([
       ["A Ltd", "+255754270595", null], ["B Ltd", "+255784778194", "+255 752 918 477"], ["C Ltd", null, null],
     ]);
+  });
+});
+
+describe("video follow-up", () => {
+  it("picks the next working day and labels it", async () => {
+    const { nextWorkingDay, callbackLabel, mainScript, DEFAULT_SCRIPT, fillTemplate, VIDEO_WHATSAPP } = await import("@/lib/calls");
+    const fri = Date.parse("2026-12-11T10:00:00Z"); // Friday 13:00 EAT
+    expect(nextWorkingDay(fri)).toBe("2026-12-14");
+    const mon = Date.parse("2026-12-07T10:00:00Z");
+    expect(nextWorkingDay(mon)).toBe("2026-12-08");
+    expect(callbackLabel("2026-12-08", "09:00", mon)).toBe("tomorrow at 09:00");
+    expect(callbackLabel("2026-12-14", "11:00", fri)).toBe("Mon 14 Dec at 11:00");
+    expect(mainScript(null)).toBe(DEFAULT_SCRIPT);
+    expect(mainScript("My own script")).toBe("My own script");
+    const msg = fillTemplate(VIDEO_WHATSAPP, { contact: "Neema K", callbackTime: "tomorrow at 09:00" });
+    expect(msg).toContain("Hi Neema, this is Christina");
+    expect(msg).toContain("I'll call you on tomorrow at 09:00");
   });
 });

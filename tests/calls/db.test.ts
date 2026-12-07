@@ -176,6 +176,12 @@ describe("video sent", () => {
         from public.call_contacts where id = '${v}'`);
     expect(r).toMatchObject({ status: "callback", last_outcome: "video_sent", hour: 6, ahead: true });
     expect(r.dow).toBeLessThanOrEqual(5);
+    // With the time agreed on the call.
+    await db.exec(`select public.claim_call('${v}')`);
+    await db.exec(`select public.log_call('${v}', 'video_sent', null, now() + interval '3 days')`);
+    const r2 = await one<{ soon: boolean }>(`select next_call_at between now() + interval '71 hours' and now() + interval '73 hours' as soon from public.call_contacts where id = '${v}'`);
+    expect(r2.soon).toBe(true);
+    await expect(db.exec(`select public.log_call('${v}', 'video_sent', null, now() - interval '1 hour')`)).rejects.toThrow(/future/);
     await as(null);
   });
 });

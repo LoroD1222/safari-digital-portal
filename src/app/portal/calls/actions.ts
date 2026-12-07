@@ -23,7 +23,7 @@ async function ctx() {
   if (!company?.is_internal) throw new Error("Cold calling is only for Safari Digital's own account.");
   return { company, viewer, supabase: await createClient() };
 }
-const migrate = (m: string) => (/Unknown outcome|call_logs_outcome_check/.test(m) ? "Run 0044_call_video_sent.sql in Supabase first." : /position|other_phone/.test(m) && /column|schema cache/i.test(m) ? "Run 0037_call_order.sql in Supabase first."
+const migrate = (m: string) => (/video_script|video_whatsapp/.test(m) ? "Run 0045_video_followup.sql in Supabase first." : /Unknown outcome|call_logs_outcome_check/.test(m) ? "Run 0044_call_video_sent.sql in Supabase first." : /position|other_phone/.test(m) && /column|schema cache/i.test(m) ? "Run 0037_call_order.sql in Supabase first."
   : /null value in column "phone"/.test(m) ? "Run 0037_call_order.sql in Supabase first, so rows without a phone number can be kept."
   : /country|address/.test(m) && /column|schema cache/i.test(m) ? "Run 0036_call_country.sql in Supabase first."
   : /call_|claim_|log_call|can_call/.test(m) && /exist|schema cache|function/i.test(m) ? "Run 0035_cold_calling.sql in Supabase first." : m);
@@ -75,6 +75,11 @@ export async function logCall(input: LogInput): Promise<R<{ status: string; inqu
   const { company, viewer, supabase } = await ctx();
   if (!OUTCOMES.some((o) => o.key === input.outcome)) return { ok: false, error: "Pick how the call went." };
   let callbackAt: string | null = null;
+  if (input.outcome === "video_sent" && input.callbackDate && input.callbackTime) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.callbackDate) || !/^\d{2}:\d{2}$/.test(input.callbackTime)) return { ok: false, error: "Pick when to call again." };
+    callbackAt = eatToIso(input.callbackDate, input.callbackTime);
+    if (Date.parse(callbackAt) <= Date.now()) return { ok: false, error: "That time has already passed. Pick a later one." };
+  }
   if (input.outcome === "callback") {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.callbackDate ?? "") || !/^\d{2}:\d{2}$/.test(input.callbackTime ?? "")) return { ok: false, error: "Pick when to call back." };
     callbackAt = eatToIso(input.callbackDate!, input.callbackTime!);
@@ -268,7 +273,7 @@ export async function reopenNumber(id: string): Promise<R> {
 // ───────────── Settings and Do not call ─────────────
 
 export type SettingsInput = {
-  default_script: string; daily_target: number; whatsapp_intro: string; interested_subject: string; interested_body: string; case_study_url: string; case_study_name: string;
+  default_script: string; video_script: string; video_whatsapp: string; daily_target: number; whatsapp_intro: string; interested_subject: string; interested_body: string; case_study_url: string; case_study_name: string;
 };
 
 export async function saveCallSettings(v: SettingsInput): Promise<R> {
@@ -279,7 +284,7 @@ export async function saveCallSettings(v: SettingsInput): Promise<R> {
   if (url && !/^https:\/\/\S+$/.test(url)) return { ok: false, error: "The case study link should start with https:// and open the file directly." };
   const t = (s: string, max: number) => s.trim().slice(0, max) || null;
   const { error } = await supabase.from("call_settings").upsert({
-    client_id: company.id, daily_target: target, default_script: t(v.default_script, 6000), whatsapp_intro: t(v.whatsapp_intro, 2000),
+    client_id: company.id, daily_target: target, default_script: t(v.default_script, 6000), video_script: t(v.video_script, 6000), video_whatsapp: t(v.video_whatsapp, 2000), whatsapp_intro: t(v.whatsapp_intro, 2000),
     interested_subject: t(v.interested_subject, 200), interested_body: t(v.interested_body, 5000),
     case_study_url: url || null, case_study_name: t(v.case_study_name, 120), updated_at: new Date().toISOString(),
   });

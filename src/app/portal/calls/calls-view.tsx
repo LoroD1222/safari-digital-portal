@@ -6,7 +6,7 @@ import { Alert, Button, Input, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useBase } from "@/lib/use-base";
 import {
-  CALL_COUNTRIES, CLAIM_MINUTES, DEFAULT_SCRIPT, STATUS_LABEL, whatsappIntro, OPEN_STATUSES, OUTCOMES, OUTCOME_LABEL, REACHED,
+  CALL_COUNTRIES, CLAIM_MINUTES, VIDEO_SCRIPT, VIDEO_WHATSAPP, STATUS_LABEL, callbackLabel, mainScript, nextWorkingDay, whatsappIntro, OPEN_STATUSES, OUTCOMES, OUTCOME_LABEL, REACHED,
   eatDate, fillTemplate, freeSlots, prettyPhone, shortDay, scriptSteps, waLink, whenLabel,
   type CallContact, type CallList, type CallLog, type CallSettings, type Outcome,
 } from "@/lib/calls";
@@ -111,6 +111,7 @@ function Calling(p: Parameters<typeof CallsView>[0] & { onToast: (m: string | nu
   const [error, setError] = useState<string | null>(null);
   const [empty, setEmpty] = useState(false);
   const [missed, setMissed] = useState<CallContact | null>(null);
+  const [videoFor, setVideoFor] = useState<{ c: CallContact; when: string } | null>(null);
   const [pending, start] = useTransition();
   const active = useMemo(() => new Set(p.lists.filter((l) => !l.archived).map((l) => l.id)), [p.lists]);
   const listName = useMemo(() => Object.fromEntries(p.lists.map((l) => [l.id, l.name])), [p.lists]);
@@ -231,6 +232,16 @@ function Calling(p: Parameters<typeof CallsView>[0] & { onToast: (m: string | nu
         })}
       </div>
 
+      {videoFor && (
+        <div className="flex flex-wrap items-center gap-3 rounded-control border border-[#BFE3CF] bg-[#F1FAF6] px-3.5 py-2.5 text-[13px] text-forest">
+          <span className="flex-1">Send {videoFor.c.company ?? videoFor.c.contact_name ?? "them"} the video on WhatsApp. You&apos;ll call again {videoFor.when}.</span>
+          <a href={waLink(videoFor.c.phone, fillTemplate(p.settings.video_whatsapp || VIDEO_WHATSAPP, { contact: videoFor.c.contact_name, company: videoFor.c.company, agent: p.sender.agent, ourCompany: p.sender.company, city: videoFor.c.city, callbackTime: videoFor.when }))}
+            target="_blank" rel="noopener noreferrer" onClick={() => setVideoFor(null)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-control bg-brand px-3 font-semibold text-white no-underline hover:bg-brand-hover"><Icon name="whatsapp" size={14} />Send the video</a>
+          <button type="button" onClick={() => setVideoFor(null)} className="font-medium text-slate hover:text-ink">Already sent</button>
+        </div>
+      )}
+
       {missed && (
         <div className="flex flex-wrap items-center gap-3 rounded-control border border-[#BFE3CF] bg-[#F1FAF6] px-3.5 py-2.5 text-[13px] text-forest">
           <span className="flex-1">No answer from {missed.company ?? missed.contact_name ?? prettyPhone(missed.phone)}. Send a WhatsApp intro so they know who called?</span>
@@ -307,9 +318,10 @@ function Calling(p: Parameters<typeof CallsView>[0] & { onToast: (m: string | nu
               pending={pending}
               onSkip={() => startNext(cur.contact.id)} onStop={stop}
               onUpdate={(contact) => { setCur({ ...cur, contact }); router.refresh(); }}
-              onSaved={(m, outcome) => {
+              onSaved={(m, outcome, when) => {
                 p.onToast(m);
                 setMissed(outcome === "no_answer" ? cur.contact : null);
+                setVideoFor(outcome === "video_sent" && when ? { c: cur.contact, when } : null);
                 startNext();
               }} />
           ) : (
@@ -379,7 +391,7 @@ function QueueTag({ c, now }: { c: Row; now: number }) {
 
 function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, onUpdate }: {
   cur: Current; p: Parameters<typeof CallsView>[0]; listName: string; script: string | null; pending: boolean;
-  onSkip: () => void; onStop: () => void; onSaved: (message: string, outcome: Outcome) => void; onUpdate: (c: CallContact) => void;
+  onSkip: () => void; onStop: () => void; onSaved: (message: string, outcome: Outcome, when?: string) => void; onUpdate: (c: CallContact) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
@@ -390,6 +402,11 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
   const [note, setNote] = useState("");
   const [cbDate, setCbDate] = useState(tomorrow);
   const [cbTime, setCbTime] = useState("10:00");
+  // "Video sent": call again on the day agreed (default: next working day, 09:00).
+  const [vDate, setVDate] = useState(nextWorkingDay(p.now));
+  const [vTime, setVTime] = useState("09:00");
+  const vWhen = callbackLabel(vDate, vTime, p.now);
+  const isFollowUp = c.last_outcome === "video_sent";
   const [dnc, setDnc] = useState(false);
   const [name, setName] = useState(c.contact_name ?? "");
   const [email, setEmail] = useState(c.email ?? "");
@@ -402,8 +419,9 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
   const [showScript, setShowScript] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, start] = useTransition();
-  const vars = { contact: c.contact_name, company: c.company, agent: p.sender.agent, ourCompany: p.sender.company, city: c.city, country: c.country };
-  const steps = scriptSteps(fillTemplate(script || p.settings.default_script || DEFAULT_SCRIPT, vars));
+  const vars = { contact: c.contact_name, company: c.company, agent: p.sender.agent, ourCompany: p.sender.company, city: c.city, country: c.country, callbackTime: vWhen };
+  // Follow-up after the video gets its own script; first calls use the list's or the main script.
+  const steps = scriptSteps(fillTemplate(isFollowUp ? (p.settings.video_script || VIDEO_SCRIPT) : (script || mainScript(p.settings.default_script)), vars));
   const wa = waLink(c.phone, fillTemplate(whatsappIntro(p.settings.whatsapp_intro), vars));
   const busy = pending || saving;
 
@@ -412,17 +430,18 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
     start(async () => {
       setError(null);
       const r = await logCall({
-        id: c.id, outcome, note, callbackDate: cbDate, callbackTime: cbTime, dnc,
+        id: c.id, outcome, note, dnc,
+        ...(outcome === "video_sent" ? { callbackDate: vDate, callbackTime: vTime } : { callbackDate: cbDate, callbackTime: cbTime }),
         name, email, sendEmail: outcome === "interested" && sendEmail,
         meeting: outcome === "interested" && meet ? slot : null,
       });
       if (!r.ok) { setError(r.error); return; }
       const who = c.company ?? c.contact_name ?? prettyPhone(c.phone);
-      const m = r.message ?? (outcome === "video_sent" ? `Video sent to ${who}. They're back in your calls the next working day at 09:00.`
+      const m = r.message ?? (outcome === "video_sent" ? `Video sent to ${who}. They're back in your calls ${vWhen}.`
         : outcome === "callback" ? `Call back with ${who} set for ${cbDate === tomorrow ? "tomorrow" : cbDate} at ${cbTime}.`
         : outcome === "no_answer" ? (r.status === "unreachable" ? `${who}: third try with no answer, marked unreachable.` : `${who} comes back tomorrow morning.`)
         : `${who}: ${OUTCOME_LABEL[outcome].toLowerCase()}.`);
-      onSaved(m, outcome);
+      onSaved(m, outcome, outcome === "video_sent" ? vWhen : undefined);
     });
   };
 
@@ -458,7 +477,7 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
 
         <section aria-label="Call script" className="flex flex-col gap-2.5 rounded-control border border-line bg-[#FBFCFA] px-4 py-3.5">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-[13px] font-semibold">Script · {listName}</h3>
+            <h3 className="text-[13px] font-semibold">{isFollowUp ? "Follow-up script · after the video" : `Script · ${listName}`}</h3>
             <div className="flex items-center gap-3 text-[13px]">
               <Link href={script ? `${links.base}/calls?tab=lists` : `${links.base}/calls?tab=settings`}>Edit</Link>
               <button type="button" onClick={() => setShowScript((v) => !v)} className="font-medium text-slate hover:text-ink">{showScript ? "Hide" : "Show"}</button>
@@ -503,6 +522,20 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
             })}
           </div>
         </fieldset>
+
+        {outcome === "video_sent" && (
+          <div className="flex flex-col gap-2.5 rounded-control border border-[#C6E6D3] bg-[#EEF7F1] p-3.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1 text-[13px] font-medium">Call again on<Input type="date" min={eatDate(p.now)} value={vDate} onChange={(e) => setVDate(e.target.value)} /></label>
+              <label className="flex flex-col gap-1 text-[13px] font-medium">Time (EAT)<Input type="time" step={900} value={vTime} onChange={(e) => setVTime(e.target.value)} /></label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-forest">
+              <a href={waLink(c.phone, fillTemplate(p.settings.video_whatsapp || VIDEO_WHATSAPP, vars))} target="_blank" rel="noopener noreferrer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-control bg-brand px-3 font-semibold text-white no-underline hover:bg-brand-hover"><Icon name="whatsapp" size={14} />Send the video on WhatsApp</a>
+              <span>Says you&apos;ll call {vWhen}.</span>
+            </div>
+          </div>
+        )}
 
         {outcome === "callback" && (
           <div className="grid grid-cols-2 gap-2.5">

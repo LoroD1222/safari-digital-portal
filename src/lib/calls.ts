@@ -13,7 +13,7 @@ export type CallContact = {
 };
 export type CallLog = { id: string; contact_id: string; list_id: string | null; user_id: string | null; outcome: Outcome; note: string | null; created_at: string };
 export type CallSettings = {
-  default_script: string | null; daily_target: number; whatsapp_intro: string | null; interested_subject: string | null; interested_body: string | null;
+  default_script: string | null; video_script?: string | null; video_whatsapp?: string | null; daily_target: number; whatsapp_intro: string | null; interested_subject: string | null; interested_body: string | null;
   case_study_url: string | null; case_study_name: string | null;
 };
 
@@ -226,7 +226,31 @@ export function countryFromPhone(phone: string) {
 
 // ───────────── Scripts and messages ─────────────
 
+// First call: invite them to watch the video.
 export const DEFAULT_SCRIPT = `Open
+Hello, good morning. Am I speaking with the owner of {{company}}?
+(Wait for their answer.)
+
+Introduce yourself and what you do
+Hi, my name is Christina. I'm calling from Safari Digital here in Arusha.
+We build websites and run Facebook and Instagram ads for safari companies to help them get more inquiries from international travelers.
+
+Ask a question
+Are you currently doing any online advertising for your company?
+(Listen to their answer.)
+
+Introduce the video
+Okay, I see. We've made a short video explaining how we help safari companies get more direct inquiries.
+You can also see our packages and prices on the same page, so you can see whether it could work for your business.
+Can I send you the link on this WhatsApp number?
+
+Agree on the follow-up
+If they say yes:
+Great. When would be a good time to call you after you've had a chance to watch it?
+(Agree on a time, then press "Video sent" and pick that time.)
+Okay, I'll send it now and call you on {{callback_time}}. Thank you.`;
+// Older standard scripts: if one is still saved in Settings, the new standard one is used instead.
+const OLD_SCRIPTS = [`Open
 Hello, good morning. Am I speaking with the owner of {{company}}?
 (Client: Yes.)
 
@@ -241,9 +265,40 @@ I just wanted to ask, are you currently doing any online advertising for your co
 (Client: Yes / No / Sometimes.)
 
 Why I'm calling
-Okay, I see. The reason I'm calling is we're working with other tour operators here in Tanzania, and I wanted to see if this might be something useful for your business as well.`
+Okay, I see. The reason I'm calling is we're working with other tour operators here in Tanzania, and I wanted to see if this might be something useful for your business as well.`];
 
 export const DEFAULT_WHATSAPP = `Hello, are you still doing safari tours in Tanzania?`;
+export const mainScript = (saved: string | null | undefined) => (saved?.trim() && !OLD_SCRIPTS.includes(saved.trim()) ? saved : DEFAULT_SCRIPT);
+
+// Follow-up call after the video was sent.
+export const VIDEO_SCRIPT = `Open
+Hi {{first_name}}, it's Christina from Safari Digital here in Arusha.
+Did you get a chance to watch the video I sent you on WhatsApp?
+
+If they watched it
+What did you think?
+(Listen before continuing.)
+Did you also have a look at the packages and prices?
+
+If they are interested
+If the pricing works for your business, we can arrange a meeting to answer your questions and discuss getting started.
+Would you prefer to meet at our office in Arusha or online?
+(Agree on a specific day and time, then press "Interested" and book it.)
+
+If they haven't watched it
+No problem. Would you like me to send the link again?
+When do you think you'll have a chance to watch it? I can call you after that.
+(Press "Video sent" again and pick that time.)
+
+If they're no longer interested
+Understood. Thank you for letting me know, and thank you for your time.`;
+
+// WhatsApp message to send after the first call, with the video link.
+export const VIDEO_WHATSAPP = `Hi {{first_name}}, this is Christina from Safari Digital. Thank you for speaking with me.
+Here's the video about how we help safari companies get more direct inquiries:
+https://www.safaridigital.co.tz/direct-bookings
+Our packages and prices are on the same page.
+I'll call you on {{callback_time}} as discussed.`;
 // Earlier standard messages: if one of these is still saved in Settings, the new standard one is used instead.
 const OLD_WHATSAPP = [
   `Hello {{first_name}}, it's {{agent_name}} from {{our_company}} in Arusha. I tried calling you just now. We build websites and run Facebook and Instagram ads that help safari companies like {{company}} get more inquiries from tourists. When is a good time for a quick 5-minute call?`,
@@ -259,7 +314,7 @@ As promised, I've attached a short case study showing how we helped another Tanz
 
 Have a look when you have a moment, and let me know if any questions come up. I'm happy to walk you through it on a short call.`;
 
-export type ScriptVars = { contact?: string | null; company?: string | null; agent?: string | null; ourCompany?: string | null; city?: string | null; country?: string | null };
+export type ScriptVars = { contact?: string | null; company?: string | null; agent?: string | null; ourCompany?: string | null; city?: string | null; country?: string | null; callbackTime?: string | null };
 
 export function firstNameOf(full: string | null | undefined) {
   const f = String(full ?? "").trim().split(/\s+/)[0] ?? "";
@@ -278,7 +333,8 @@ export function fillTemplate(text: string, v: ScriptVars) {
     .replace(/\{\{\s*agent_name\s*\}\}/gi, v.agent?.trim() || "the team")
     .replace(/\{\{\s*our_company\s*\}\}/gi, v.ourCompany?.trim() || "Safari Digital")
     .replace(/\{\{\s*city\s*\}\}/gi, v.city?.trim() || v.country?.trim() || "Tanzania")
-    .replace(/\{\{\s*country\s*\}\}/gi, v.country?.trim() || "Tanzania");
+    .replace(/\{\{\s*country\s*\}\}/gi, v.country?.trim() || "Tanzania")
+    .replace(/\{\{\s*callback_time\s*\}\}/gi, v.callbackTime?.trim() || "[day/time]");
 }
 
 // A script as blocks: a short title line followed by what to say.
@@ -385,4 +441,18 @@ export function freeSlots(busy: Busy[], now: number, opts: { days?: number; leng
     else if (date !== eatDate(now)) out.push({ date, label, times });
   }
   return out;
+}
+
+// The next working day (Mon–Fri) in Tanzania time, as YYYY-MM-DD.
+export function nextWorkingDay(now: number) {
+  for (let i = 1; i < 8; i++) {
+    const d = eatDate(now + i * 864e5);
+    const wd = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (wd !== 0 && wd !== 6) return d;
+  }
+  return eatDate(now + 864e5);
+}
+// "tomorrow at 09:00", "Mon 14 Dec at 11:00"
+export function callbackLabel(date: string, time: string, now: number) {
+  return `${date === eatDate(now + 864e5) ? "tomorrow" : shortDay(date)} at ${time}`;
 }

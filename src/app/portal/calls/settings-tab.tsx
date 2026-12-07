@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Input, Textarea } from "@/components/ui";
-import { DEFAULT_BODY, DEFAULT_SCRIPT, DEFAULT_SUBJECT, VIDEO_SCRIPT, VIDEO_WHATSAPP, mainScript, whatsappIntro, prettyPhone, shortDay, eatDate, type CallSettings } from "@/lib/calls";
+import { DEFAULT_BODY, DEFAULT_SCRIPT, DEFAULT_SUBJECT, VIDEO_SCRIPT, videoWhatsapp, mainScript, whatsappIntro, prettyPhone, shortDay, eatDate, type CallSettings } from "@/lib/calls";
 import { addDnc, removeDnc, saveCallSettings } from "./actions";
 import { useBase } from "@/lib/use-base";
 import type { Dnc, Sender } from "./calls-view";
@@ -14,7 +14,7 @@ export function SettingsTab({ settings, dnc, sender, onToast }: { settings: Call
   const router = useRouter();
   const { followups } = useBase();
   const [v, setV] = useState({
-    default_script: mainScript(settings.default_script), video_script: settings.video_script ?? VIDEO_SCRIPT, video_whatsapp: settings.video_whatsapp ?? VIDEO_WHATSAPP, daily_target: String(settings.daily_target), whatsapp_intro: whatsappIntro(settings.whatsapp_intro),
+    default_script: mainScript(settings.default_script), video_script: settings.video_script ?? VIDEO_SCRIPT, video_whatsapp: videoWhatsapp(settings.video_whatsapp), daily_target: String(settings.daily_target), whatsapp_intro: whatsappIntro(settings.whatsapp_intro),
     interested_subject: settings.interested_subject ?? DEFAULT_SUBJECT, interested_body: settings.interested_body ?? DEFAULT_BODY,
     case_study_url: settings.case_study_url ?? "", case_study_name: settings.case_study_name ?? "",
   });
@@ -59,7 +59,7 @@ export function SettingsTab({ settings, dnc, sender, onToast }: { settings: Call
         <section className="flex flex-col gap-3 rounded-card border border-line p-5">
           <div>
             <h2 className="text-[15px] font-semibold">WhatsApp with the video</h2>
-            <p className="text-[13px] text-slate">After &ldquo;Video sent&rdquo; you get a button that opens WhatsApp with this message. {"{{callback_time}}"} becomes the day and time you agreed.</p>
+            <p className="text-[13px] text-slate">After &ldquo;Video sent&rdquo; you get a button that opens WhatsApp with this message.</p>
           </div>
           <Textarea rows={6} value={v.video_whatsapp} onChange={set("video_whatsapp")} />
           <span className="text-xs text-slate">Tags: {TAGS} {"{{callback_time}}"}</span>

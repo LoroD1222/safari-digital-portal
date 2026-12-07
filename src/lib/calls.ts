@@ -297,8 +297,14 @@ Understood. Thank you for letting me know, and thank you for your time.`;
 export const VIDEO_WHATSAPP = `Hi {{first_name}}, this is Christina from Safari Digital. Thank you for speaking with me.
 Here's the video about how we help safari companies get more direct inquiries:
 https://www.safaridigital.co.tz/direct-bookings
+Our packages and prices are on the same page.`;
+const OLD_VIDEO_WHATSAPP = [`Hi {{first_name}}, this is Christina from Safari Digital. Thank you for speaking with me.
+Here's the video about how we help safari companies get more direct inquiries:
+https://www.safaridigital.co.tz/direct-bookings
 Our packages and prices are on the same page.
-I'll call you on {{callback_time}} as discussed.`;
+I'll call you on {{callback_time}} as discussed.`];
+// The saved video message, unless it's an older standard one.
+export const videoWhatsapp = (saved: string | null | undefined) => (saved?.trim() && !OLD_VIDEO_WHATSAPP.includes(saved.trim()) ? saved : VIDEO_WHATSAPP);
 // Earlier standard messages: if one of these is still saved in Settings, the new standard one is used instead.
 const OLD_WHATSAPP = [
   `Hello {{first_name}}, it's {{agent_name}} from {{our_company}} in Arusha. I tried calling you just now. We build websites and run Facebook and Instagram ads that help safari companies like {{company}} get more inquiries from tourists. When is a good time for a quick 5-minute call?`,

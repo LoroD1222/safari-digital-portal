@@ -6,7 +6,7 @@ import { Alert, Button, Input, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useBase } from "@/lib/use-base";
 import {
-  CALL_COUNTRIES, CLAIM_MINUTES, VIDEO_SCRIPT, VIDEO_WHATSAPP, STATUS_LABEL, callbackLabel, mainScript, nextWorkingDay, whatsappIntro, OPEN_STATUSES, OUTCOMES, OUTCOME_LABEL, REACHED,
+  CALL_COUNTRIES, CLAIM_MINUTES, VIDEO_SCRIPT, videoWhatsapp, STATUS_LABEL, callbackLabel, mainScript, nextWorkingDay, whatsappIntro, OPEN_STATUSES, OUTCOMES, OUTCOME_LABEL, REACHED,
   eatDate, fillTemplate, freeSlots, prettyPhone, shortDay, scriptSteps, waLink, whenLabel,
   type CallContact, type CallList, type CallLog, type CallSettings, type Outcome,
 } from "@/lib/calls";
@@ -235,7 +235,7 @@ function Calling(p: Parameters<typeof CallsView>[0] & { onToast: (m: string | nu
       {videoFor && (
         <div className="flex flex-wrap items-center gap-3 rounded-control border border-[#BFE3CF] bg-[#F1FAF6] px-3.5 py-2.5 text-[13px] text-forest">
           <span className="flex-1">Send {videoFor.c.company ?? videoFor.c.contact_name ?? "them"} the video on WhatsApp. You&apos;ll call again {videoFor.when}.</span>
-          <a href={waLink(videoFor.c.phone, fillTemplate(p.settings.video_whatsapp || VIDEO_WHATSAPP, { contact: videoFor.c.contact_name, company: videoFor.c.company, agent: p.sender.agent, ourCompany: p.sender.company, city: videoFor.c.city, callbackTime: videoFor.when }))}
+          <a href={waLink(videoFor.c.phone, fillTemplate(videoWhatsapp(p.settings.video_whatsapp), { contact: videoFor.c.contact_name, company: videoFor.c.company, agent: p.sender.agent, ourCompany: p.sender.company, city: videoFor.c.city, callbackTime: videoFor.when }))}
             target="_blank" rel="noopener noreferrer" onClick={() => setVideoFor(null)}
             className="inline-flex h-8 items-center gap-1.5 rounded-control bg-brand px-3 font-semibold text-white no-underline hover:bg-brand-hover"><Icon name="whatsapp" size={14} />Send the video</a>
           <button type="button" onClick={() => setVideoFor(null)} className="font-medium text-slate hover:text-ink">Already sent</button>
@@ -530,9 +530,8 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
               <label className="flex flex-col gap-1 text-[13px] font-medium">Time (EAT)<Input type="time" step={900} value={vTime} onChange={(e) => setVTime(e.target.value)} /></label>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-forest">
-              <a href={waLink(c.phone, fillTemplate(p.settings.video_whatsapp || VIDEO_WHATSAPP, vars))} target="_blank" rel="noopener noreferrer"
+              <a href={waLink(c.phone, fillTemplate(videoWhatsapp(p.settings.video_whatsapp), vars))} target="_blank" rel="noopener noreferrer"
                 className="inline-flex h-8 items-center gap-1.5 rounded-control bg-brand px-3 font-semibold text-white no-underline hover:bg-brand-hover"><Icon name="whatsapp" size={14} />Send the video on WhatsApp</a>
-              <span>Says you&apos;ll call {vWhen}.</span>
             </div>
           </div>
         )}

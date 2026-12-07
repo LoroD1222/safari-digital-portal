@@ -140,7 +140,7 @@ describe("the real export format", () => {
 
 describe("video follow-up", () => {
   it("picks the next working day and labels it", async () => {
-    const { nextWorkingDay, callbackLabel, mainScript, DEFAULT_SCRIPT, fillTemplate, VIDEO_WHATSAPP } = await import("@/lib/calls");
+    const { nextWorkingDay, callbackLabel, mainScript, DEFAULT_SCRIPT, fillTemplate, VIDEO_WHATSAPP, videoWhatsapp } = await import("@/lib/calls");
     const fri = Date.parse("2026-12-11T10:00:00Z"); // Friday 13:00 EAT
     expect(nextWorkingDay(fri)).toBe("2026-12-14");
     const mon = Date.parse("2026-12-07T10:00:00Z");
@@ -151,6 +151,8 @@ describe("video follow-up", () => {
     expect(mainScript("My own script")).toBe("My own script");
     const msg = fillTemplate(VIDEO_WHATSAPP, { contact: "Neema K", callbackTime: "tomorrow at 09:00" });
     expect(msg).toContain("Hi Neema, this is Christina");
-    expect(msg).toContain("I'll call you on tomorrow at 09:00");
+    expect(msg).not.toContain("call you on");
+    expect(msg.trim().endsWith("Our packages and prices are on the same page.")).toBe(true);
+    expect(videoWhatsapp(null)).toBe(VIDEO_WHATSAPP);
   });
 });

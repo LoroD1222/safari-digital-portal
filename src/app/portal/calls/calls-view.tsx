@@ -372,7 +372,7 @@ function Reschedule({ c, now, onClose, onOpen, onDone }: { c: CallContact; now: 
 function QueueTag({ c, now }: { c: Row; now: number }) {
   const cls = "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
   if (c.lockedBy) return <span className={`${cls} bg-[#F1ECFB] text-[#5B3FA6]`}>{c.lockedBy === "You" ? "You" : `${c.lockedBy} calling`}</span>;
-  if (c.status === "callback" && c.next_call_at) return <span className={`${cls} bg-[#E8EEFB] text-[#3450A6]`}>{whenLabel(c.next_call_at, now)}</span>;
+  if (c.status === "callback" && c.next_call_at) return <span className={`${cls} bg-[#E8EEFB] text-[#3450A6]`}>{c.last_outcome === "video_sent" ? "Video · " : ""}{whenLabel(c.next_call_at, now)}</span>;
   if (c.status === "retry") return <span className={`${cls} bg-[#FCEBDD] text-[#9A4A12]`}>{c.next_call_at && Date.parse(c.next_call_at) > now ? whenLabel(c.next_call_at, now) : `Try ${c.attempts + 1}`}</span>;
   return <span className={`${cls} bg-[#F1F2F4] text-[#4A4F63]`}>New</span>;
 }
@@ -418,7 +418,8 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
       });
       if (!r.ok) { setError(r.error); return; }
       const who = c.company ?? c.contact_name ?? prettyPhone(c.phone);
-      const m = r.message ?? (outcome === "callback" ? `Call back with ${who} set for ${cbDate === tomorrow ? "tomorrow" : cbDate} at ${cbTime}.`
+      const m = r.message ?? (outcome === "video_sent" ? `Video sent to ${who}. They're back in your calls the next working day at 09:00.`
+        : outcome === "callback" ? `Call back with ${who} set for ${cbDate === tomorrow ? "tomorrow" : cbDate} at ${cbTime}.`
         : outcome === "no_answer" ? (r.status === "unreachable" ? `${who}: third try with no answer, marked unreachable.` : `${who} comes back tomorrow morning.`)
         : `${who}: ${OUTCOME_LABEL[outcome].toLowerCase()}.`);
       onSaved(m, outcome);
@@ -489,7 +490,7 @@ function CallCard({ cur, p, listName, script, pending, onSkip, onStop, onSaved, 
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-[13px] font-semibold">How did it go?</legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
             {OUTCOMES.map((o) => {
               const on = outcome === o.key;
               return (

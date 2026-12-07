@@ -2,7 +2,7 @@
 // No database here, so it can be tested on its own.
 
 export type CallStatus = "new" | "retry" | "callback" | "interested" | "not_interested" | "wrong_number" | "unreachable" | "dnc";
-export type Outcome = "no_answer" | "callback" | "interested" | "not_interested" | "wrong_number";
+export type Outcome = "no_answer" | "callback" | "video_sent" | "interested" | "not_interested" | "wrong_number";
 
 export type CallList = { id: string; name: string; script: string | null; archived: boolean; created_at: string };
 export type CallContact = {
@@ -20,6 +20,7 @@ export type CallSettings = {
 export const OUTCOMES: { key: Outcome; label: string; hint: string }[] = [
   { key: "no_answer", label: "No answer", hint: "Tries again tomorrow" },
   { key: "callback", label: "Call back", hint: "Pick a day and time" },
+  { key: "video_sent", label: "Video sent", hint: "Call again next working day" },
   { key: "interested", label: "Interested", hint: "Pipeline + meeting" },
   { key: "not_interested", label: "Not interested", hint: "Out of the queue" },
   { key: "wrong_number", label: "Wrong number", hint: "Out of the queue" },

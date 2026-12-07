@@ -23,7 +23,7 @@ async function ctx() {
   if (!company?.is_internal) throw new Error("Cold calling is only for Safari Digital's own account.");
   return { company, viewer, supabase: await createClient() };
 }
-const migrate = (m: string) => (/position|other_phone/.test(m) && /column|schema cache/i.test(m) ? "Run 0037_call_order.sql in Supabase first."
+const migrate = (m: string) => (/Unknown outcome|call_logs_outcome_check/.test(m) ? "Run 0044_call_video_sent.sql in Supabase first." : /position|other_phone/.test(m) && /column|schema cache/i.test(m) ? "Run 0037_call_order.sql in Supabase first."
   : /null value in column "phone"/.test(m) ? "Run 0037_call_order.sql in Supabase first, so rows without a phone number can be kept."
   : /country|address/.test(m) && /column|schema cache/i.test(m) ? "Run 0036_call_country.sql in Supabase first."
   : /call_|claim_|log_call|can_call/.test(m) && /exist|schema cache|function/i.test(m) ? "Run 0035_cold_calling.sql in Supabase first." : m);

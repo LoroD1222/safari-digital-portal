@@ -162,6 +162,24 @@ describe("order", () => {
   });
 });
 
+describe("video sent", () => {
+  it("brings the number back as a call back the next working day at 09:00 EAT", async () => {
+    const L4 = "00000000-0000-0000-0000-0000000000e4";
+    await db.exec(`insert into public.call_lists (id, client_id, name) values ('${L4}', '${SD}', 'Video list');
+      insert into public.call_contacts (client_id, list_id, company, phone, position) values ('${SD}', '${L4}', 'Video Co', '+255700000099', 1);`);
+    await as(U1);
+    const v = (await one<{ v: string }>(`select public.claim_next_call('${SD}', '${L4}') as v`)).v;
+    expect((await one<{ s: string }>(`select public.log_call('${v}', 'video_sent', 'sent on WhatsApp') as s`)).s).toBe("callback");
+    const r = await one<{ status: string; last_outcome: string; hour: number; dow: number; ahead: boolean }>(`
+      select status, last_outcome, extract(hour from next_call_at at time zone 'UTC')::int as hour,
+             extract(isodow from (next_call_at at time zone 'UTC') + interval '3 hours')::int as dow, next_call_at > now() as ahead
+        from public.call_contacts where id = '${v}'`);
+    expect(r).toMatchObject({ status: "callback", last_outcome: "video_sent", hour: 6, ahead: true });
+    expect(r.dow).toBeLessThanOrEqual(5);
+    await as(null);
+  });
+});
+
 describe("access", () => {
   it("a normal client sees nothing and can't claim", async () => {
     await as(UX);
@@ -173,7 +191,7 @@ describe("access", () => {
   });
   it("the internal team sees its own lists", async () => {
     await as(U2);
-    expect((await q(`select * from public.call_lists`)).length).toBe(3);
+    expect((await q(`select * from public.call_lists`)).length).toBe(4);
     await as(null);
   });
 });

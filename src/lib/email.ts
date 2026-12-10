@@ -82,7 +82,7 @@ export async function send(to: string[], m: Message, origin: string): Promise<bo
 
 // Everyone who signs in to this client's portal.
 export async function clientEmails(clientId: string) {
-  const { data } = await createAdminClient().from("profiles").select("email").eq("client_id", clientId).eq("role", "client");
+  const { data } = await createAdminClient().from("profiles").select("email").eq("client_id", clientId).eq("role", "client").order("created_at");
   return (data ?? []).map((p) => p.email as string).filter(Boolean);
 }
 

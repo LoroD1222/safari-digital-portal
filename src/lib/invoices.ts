@@ -115,12 +115,15 @@ async function settings(db: Admin) {
 }
 
 export async function pdfData(db: Admin, invoice: Invoice): Promise<InvoicePdfData> {
-  const [{ data: c }, set] = await Promise.all([
+  const [{ data: c }, set, logins] = await Promise.all([
     db.from("clients").select("name, contact_name, contact_email, whatsapp, website_url").eq("id", invoice.client_id).single(),
     settings(db),
+    clientEmails(invoice.client_id),
   ]);
+  // The email shown is the one the client was invited with; the contact email only when nobody has a login.
+  const email = logins.length ? logins.join(", ") : c?.contact_email;
   return {
-    invoice, client: { name: c?.name ?? "Client", contact_name: c?.contact_name, contact_email: c?.contact_email, whatsapp: c?.whatsapp, website_url: c?.website_url },
+    invoice, client: { name: c?.name ?? "Client", contact_name: c?.contact_name, contact_email: email, whatsapp: c?.whatsapp, website_url: c?.website_url },
     from: set.invoice_from ?? "Safari Digital", tin: set.invoice_tin, mpesaNumber: set.mpesa_number, mpesaName: set.mpesa_name, terms: set.invoice_terms,
   };
 }

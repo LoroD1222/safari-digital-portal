@@ -23,7 +23,11 @@ async function call<T>(path: string, params: Record<string, string | string[] | 
     const res = await fetch(`${API}${path}?${qs}`, { headers: { Authorization: `Bearer ${token}` }, next: { revalidate } });
     if (res.status === 401 || res.status === 403) return { ok: false, error: "Vercel rejected the token. Create a new one and update ANALYTICS_VERCEL_TOKEN." };
     if (res.status === 402) return { ok: false, error: "Web Analytics isn't available for this project on its current Vercel plan." };
-    if (!res.ok) return { ok: false, error: `Vercel returned an error (${res.status}). Check that Web Analytics is turned on for this project.` };
+    if (!res.ok) {
+      // Vercel's own reason, so the card says exactly what's wrong.
+      const why = await res.json().then((j: { error?: { message?: string } }) => j.error?.message).catch(() => undefined);
+      return { ok: false, error: `Vercel returned an error (${res.status})${why ? `: ${why}` : ""}. Check that Web Analytics is turned on for this project (Vercel → project → Analytics → Enable).` };
+    }
     return { ok: true, data: (await res.json()) as T };
   } catch {
     return { ok: false, error: "Couldn't reach Vercel. Try again in a minute." };

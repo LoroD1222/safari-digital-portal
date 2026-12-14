@@ -11,7 +11,7 @@ export function VercelProjectPicker({ clientId, current, projects }: { clientId:
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-[220px] flex-1 flex-col gap-1.5">
           <label htmlFor="vercel_project_id" className="text-[13px] font-medium">Website project</label>
-          <Select id="vercel_project_id" name="vercel_project_id" defaultValue={current ?? ""}>
+          <Select key={current ?? "none"} id="vercel_project_id" name="vercel_project_id" defaultValue={current ?? ""}>
             <option value="">Not connected</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>

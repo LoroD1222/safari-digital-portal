@@ -1,6 +1,6 @@
 import "server-only";
 
-// Website visitors from Vercel Web Analytics, via Safari Digital's own Vercel
+// Website visitors from Vercel Web Analytics (fetched fresh on every page load), via Safari Digital's own Vercel
 // account. One token covers every client site hosted there.
 const API = "https://api.vercel.com";
 
@@ -10,7 +10,7 @@ export function vercelConfigured() {
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function call<T>(path: string, params: Record<string, string | string[] | undefined>, revalidate = 3600): Promise<Result<T>> {
+async function call<T>(path: string, params: Record<string, string | string[] | undefined>, revalidate = 0): Promise<Result<T>> {
   const token = process.env.ANALYTICS_VERCEL_TOKEN;
   if (!token) return { ok: false, error: "Vercel isn't connected yet." };
   const team = await teamParam();
@@ -20,7 +20,7 @@ async function call<T>(path: string, params: Record<string, string | string[] | 
     else if (v) qs.set(k, v);
   }
   try {
-    const res = await fetch(`${API}${path}?${qs}`, { headers: { Authorization: `Bearer ${token}` }, next: { revalidate } });
+    const res = await fetch(`${API}${path}?${qs}`, { headers: { Authorization: `Bearer ${token}` }, ...(revalidate ? { next: { revalidate } } : { cache: "no-store" as const }) });
     if (res.status === 401 || res.status === 403) return { ok: false, error: "Vercel rejected the token. Create a new one and update ANALYTICS_VERCEL_TOKEN." };
     if (res.status === 402) return { ok: false, error: "Web Analytics isn't available for this project on its current Vercel plan." };
     if (!res.ok) {

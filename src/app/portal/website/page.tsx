@@ -91,7 +91,7 @@ async function Analytics({ company, live, offset }: { company: Client; live: boo
         </select>
         <button className="h-9 rounded-control border border-field px-3 font-medium text-ink hover:bg-[#F4F5F2]">Show</button>
       </form>
-      <span className="rounded-full bg-[#E3F4EA] px-2.5 py-0.5 text-xs font-medium text-forest">Live from website analytics · updated hourly</span>
+      <span className="rounded-full bg-[#E3F4EA] px-2.5 py-0.5 text-xs font-medium text-forest">Live from website analytics · refresh to update</span>
     </div>
   );
   const callout = (

@@ -49,6 +49,7 @@ export const TEMPLATES: { key: string; label: string; items: string[] }[] = [
     "Pages built from Sanity, updating when content is published",
     "Connect the Safari Digital portal (snippet on every page, enquiry forms send to Inquiries)",
     "Connect Meta tracking (Pixel and Conversions API, Lead event on enquiry)",
+    "Connect Vercel Analytics (turn it on in Vercel, add <Analytics /> to the layout, check visits show)",
     "Speed and mobile check",
     "Client invited to Sanity and shown how to edit",
     "Domain connected and launch",

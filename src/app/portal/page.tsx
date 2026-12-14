@@ -60,7 +60,8 @@ export default async function PortalOverview() {
   const requests = (reqs.data ?? []) as SupportRequest[];
   const stage = company.website_stage ?? "info_received";
   const live = !company.website_package || stage === "live";
-  const web = live ? await clientWebsiteStats(company, monthRange(0)) : null;
+  // Numbers show once the site is live, or as soon as Safari Digital links a Vercel project (an existing site).
+  const web = live || company.vercel_project_id ? await clientWebsiteStats(company, monthRange(0)) : null;
   const allInq = (inq.data ?? []) as { channel: string }[];
   const newCount = newInq.count ?? 0;
 

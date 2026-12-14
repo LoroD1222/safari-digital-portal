@@ -33,7 +33,7 @@ export default async function WebsitePage(props: PageProps<"/portal/website">) {
         { href: "/portal/website?tab=training", label: "Training", active: tab === "training" },
       ]} />
       {tab === "performance"
-        ? <Analytics company={company} live={live} offset={offset} />
+        ? <Analytics company={company} live={live || !!company.vercel_project_id} offset={offset} />
         : <TrainingTab />}
     </>
   );

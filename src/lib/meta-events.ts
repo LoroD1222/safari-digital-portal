@@ -165,6 +165,24 @@ export async function retryMetaEvents() {
   return { tried: data?.length ?? 0, sent };
 }
 
+// Admin "Resend failed": tries every failed event from the last 7 days again now,
+// including ones that used up their automatic retries.
+export async function resendFailed(clientId: string) {
+  const admin = createAdminClient();
+  const since = new Date(Date.now() - (MAX_AGE_DAYS - 1) * 864e5).toISOString();
+  const { data } = await admin.from("meta_events").select("id").eq("client_id", clientId).eq("status", "failed").gte("event_time", since).limit(100);
+  let sent = 0;
+  let lastError: string | null = null;
+  for (const r of data ?? []) {
+    await admin.from("meta_events").update({ attempts: 0 }).eq("id", r.id);
+    await deliver(r.id);
+    const { data: after } = await admin.from("meta_events").select("status, error").eq("id", r.id).single();
+    if (after?.status === "sent") sent++;
+    else lastError = after?.error ?? lastError;
+  }
+  return { tried: data?.length ?? 0, sent, lastError };
+}
+
 // A test event with a made-up contact. Shows under Test events in Events Manager.
 export async function sendTestEvent(clientId: string, datasetId: string, testCode: string): Promise<Sent> {
   const u = userData({ customer_name: "Test Lead", email: "test@safaridigital.co.tz", phone: "+255700000000", country: "Tanzania", origin: "manual", external_id: null, fbc: null, fbp: null });

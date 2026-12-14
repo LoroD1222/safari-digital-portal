@@ -8,7 +8,7 @@ import { emailList, notifyClient } from "@/lib/email";
 import type { Campaign, OnboardingStatus, WebsiteStage } from "@/lib/types";
 import type { Answers } from "@/lib/onboarding";
 import { syncClient } from "@/lib/meta";
-import { sendTestEvent } from "@/lib/meta-events";
+import { resendFailed, sendTestEvent } from "@/lib/meta-events";
 import { checkSenderDomain } from "@/lib/followups";
 import { clientResend, cleanKey } from "@/lib/resend-keys";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -200,6 +200,15 @@ export async function sendMetaTestEvent(clientId: string, testCode: string): Pro
   if (!data?.meta_dataset_id) return { error: "Save the dataset ID first." };
   const res = await sendTestEvent(clientId, data.meta_dataset_id, code);
   return res.ok ? { saved: true, message: "Test event sent. It should appear in Events Manager → Test events within a minute." } : { error: res.error };
+}
+
+export async function resendMetaEvents(clientId: string): Promise<FormState> {
+  await requireAdmin();
+  const r = await resendFailed(clientId);
+  revalidatePath(`/admin/clients/${clientId}`);
+  if (!r.tried) return { saved: true, message: "No failed leads from the last 7 days to resend." };
+  if (r.sent === r.tried) return { saved: true, message: `Resent ${r.sent} lead${r.sent === 1 ? "" : "s"} to Meta.` };
+  return { error: `${r.sent} of ${r.tried} sent. ${r.lastError ?? ""}`.trim() };
 }
 
 // The address follow-up emails go from. Ready only when its domain is verified in Resend.

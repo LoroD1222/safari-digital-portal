@@ -4,7 +4,7 @@ import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { WEBSITE_STAGES, type AdReport, type Campaign, type Client } from "@/lib/types";
 import {
-  requestDesignReview, requestMissingInfo, saveAdReport, saveFollowupSender, saveMeta, saveMetaDataset, savePlan, sendMetaTestEvent, saveWebsiteProject, syncMetaNow, type FormState,
+  requestDesignReview, requestMissingInfo, saveAdReport, saveFollowupSender, saveMeta, saveMetaDataset, savePlan, sendMetaTestEvent, saveWebsiteProject, syncMetaNow, resendMetaEvents, type FormState,
 } from "./manage-actions";
 
 function Feedback({ state }: { state: FormState }) {
@@ -217,6 +217,9 @@ export function MetaEventsForm({ clientId, datasetId, hasToken }: { clientId: st
           <Input aria-label="Test event code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="TEST12345" className="h-9 w-32" />
           <Button type="button" variant="secondary" className="h-9" disabled={pending || !code.trim()} onClick={() => start(async () => setTest(await sendMetaTestEvent(clientId, code)))}>
             {pending ? "Sending…" : "Send test event"}
+          </Button>
+          <Button type="button" variant="secondary" className="h-9" disabled={pending} onClick={() => start(async () => setTest(await resendMetaEvents(clientId)))}>
+            Resend failed leads
           </Button>
         </div>
       )}

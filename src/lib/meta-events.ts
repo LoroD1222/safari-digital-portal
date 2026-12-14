@@ -58,6 +58,7 @@ export function userData(i: Pick<InquiryRow, "customer_name" | "email" | "phone"
 const matchable = (u: Record<string, unknown>) => !!(u.lead_id || u.fbc || u.em || u.ph);
 
 type Sent = { ok: true } | { ok: false; error: string };
+type WebsiteUserData = { client_ip_address?: string; client_user_agent?: string };
 
 // The client's own dataset token if one is saved, otherwise the system user token.
 async function tokenFor(clientId: string) {
@@ -103,7 +104,7 @@ function buildEvent(name: MetaEventName, at: Date, u: Record<string, unknown>, e
   };
 }
 
-async function deliver(rowId: string) {
+async function deliver(rowId: string, websiteUserData?: WebsiteUserData) {
   const admin = createAdminClient();
   const { data: ev } = await admin.from("meta_events").select("id, client_id, inquiry_id, event_name, event_key, event_time, attempts, status").eq("id", rowId).single();
   if (!ev || ev.status === "sent" || ev.status === "skipped") return;
@@ -121,7 +122,7 @@ async function deliver(rowId: string) {
   if (!inq) return finish({ status: "skipped", error: "The inquiry was deleted." });
   const at = new Date(ev.event_time);
   if (Date.now() - at.getTime() > MAX_AGE_DAYS * 864e5) return finish({ status: "skipped", error: "Older than 7 days, Meta won't accept it." });
-  const u = userData(inq as InquiryRow);
+  const u = { ...userData(inq as InquiryRow), ...websiteUserData };
   if (!matchable(u)) return finish({ status: "skipped", error: "No email, phone or ad click to match on." });
 
   const res = await post(await tokenFor(ev.client_id), dataset, buildEvent(ev.event_name as MetaEventName, at, u, ev.event_key, Number((inq as { trip_value?: number | null }).trip_value ?? 0) || null));
@@ -132,7 +133,7 @@ async function deliver(rowId: string) {
 
 // Record an inquiry stage and send it to Meta. Never throws: a Meta problem
 // must never stop an inquiry from being saved. Call it inside after().
-export async function sendInquiryEvent(inquiryId: string, name: MetaEventName, at?: string | Date) {
+export async function sendInquiryEvent(inquiryId: string, name: MetaEventName, at?: string | Date, websiteUserData?: WebsiteUserData) {
   try {
     const admin = createAdminClient();
     const { data: inq } = await admin.from("inquiries").select("client_id, received_at").eq("id", inquiryId).maybeSingle();
@@ -144,7 +145,7 @@ export async function sendInquiryEvent(inquiryId: string, name: MetaEventName, a
       .upsert({ client_id: inq.client_id, inquiry_id: inquiryId, event_name: name, event_key: `${inquiryId}:${name}`, event_time: time.toISOString() },
         { onConflict: "event_key", ignoreDuplicates: true })
       .select("id").maybeSingle();
-    if (row) await deliver(row.id); // null when this stage was already recorded
+    if (row) await deliver(row.id, websiteUserData); // null when this stage was already recorded
   } catch (e) {
     console.error("Meta event not sent", e);
   }

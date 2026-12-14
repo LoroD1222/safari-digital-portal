@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { after } from "next/server";
@@ -35,6 +36,8 @@ const ALIASES: Record<string, string[]> = {
   fbclid: ["fbclid"],
   fbc: ["fbc", "_fbc"],
   fbp: ["fbp", "_fbp"],
+  client_ip_address: ["client_ip_address"],
+  client_user_agent: ["client_user_agent"],
   key: ["key", "form_key", "portal_key"],
   redirect: ["redirect", "_redirect", "_next"],
   honeypot: ["_gotcha", "website_url_confirm"],
@@ -83,7 +86,8 @@ async function handle(req: NextRequest, data: Record<string, unknown>) {
   // Bots fill hidden fields; pretend it worked.
   if (pick(data, "honeypot")) return reply(req, redirectTo, 200, { ok: true });
 
-  const key = req.headers.get("x-portal-key")?.trim() || pick(data, "key", 100);
+  const headerKey = req.headers.get("x-portal-key")?.trim();
+  const key = headerKey || pick(data, "key", 100);
   if (!key) return reply(req, null, 401, { ok: false, error: "Missing form key." });
 
   const admin = createAdminClient();
@@ -126,7 +130,13 @@ async function handle(req: NextRequest, data: Record<string, unknown>) {
   if (error || !row) return reply(req, null, 500, { ok: false, error: "Couldn't save the inquiry. Please try again." });
 
   const inquiryId = row.id;
-  after(() => sendInquiryEvent(inquiryId, "Lead"));
+  // Proxied forms forward the visitor's details because the portal request comes from their website server.
+  const clientIp = headerKey ? pick(data, "client_ip_address", 45) : null;
+  const websiteUserData = headerKey ? {
+    client_ip_address: clientIp && isIP(clientIp) ? clientIp : undefined,
+    client_user_agent: pick(data, "client_user_agent", 1000) ?? undefined,
+  } : undefined;
+  after(() => sendInquiryEvent(inquiryId, "Lead", undefined, websiteUserData));
   after(() => emailNewInquiry(inquiryId));
   after(() => sendAutoReply(inquiryId));
   await logActivity({

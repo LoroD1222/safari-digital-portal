@@ -87,7 +87,7 @@ export function MissingInfoForm({ client }: { client: Client }) {
   );
 }
 
-export function MetaForm({ client, accounts, accountsError }: { client: Client; accounts?: { id: string; name: string }[] | null; accountsError?: string | null }) {
+export function MetaForm({ client, accounts, accountsError, who }: { client: Client; accounts?: { id: string; name: string }[] | null; accountsError?: string | null; who?: { id: string; name: string } | null }) {
   const [state, action] = useActionState<FormState, FormData>(saveMeta.bind(null, client.id), {});
   const [sync, setSync] = useState<FormState>({});
   const [pending, start] = useTransition();
@@ -100,7 +100,7 @@ export function MetaForm({ client, accounts, accountsError }: { client: Client; 
           Access confirmed in Meta Business Suite
         </label>
         {accounts ? (
-          <Field label="Ad account" htmlFor="meta_ad_account_id" hint="Accounts assigned to the Portal system user in Business Suite.">
+          <Field label="Ad account" htmlFor="meta_ad_account_id" hint={who ? `Ad accounts that ${who.name} (Meta ID ${who.id}) can see. That's whose token is in Vercel (META_SYSTEM_USER_TOKEN).` : "Accounts assigned to the Portal system user in Business Suite."}>
             <Select id="meta_ad_account_id" name="meta_ad_account_id" defaultValue={current}>
               <option value="">Not connected</option>
               {current && !accounts.some((a) => a.id === current) && <option value={current}>{current} (not visible to the system user)</option>}

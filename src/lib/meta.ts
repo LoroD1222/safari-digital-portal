@@ -47,6 +47,12 @@ export async function listAdAccounts(): Promise<Result<AdAccount[]>> {
   return { ok: true, data: r.data.data.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+// Who the token in Vercel belongs to, so it's clear which Meta user the ad account list comes from.
+export async function metaIdentity(): Promise<{ id: string; name: string } | null> {
+  const r = await get<{ id: string; name?: string }>("/me", { fields: "id,name" });
+  return r.ok ? { id: r.data.id, name: r.data.name ?? r.data.id } : null;
+}
+
 type Action = { action_type: string; value: string };
 type InsightRow = { campaign_id?: string; campaign_name?: string; spend?: string; actions?: Action[] };
 

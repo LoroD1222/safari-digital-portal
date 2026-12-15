@@ -47,3 +47,8 @@ select:focus-visible,
 textarea:focus-visible {
   outline-offset: 0;
 }
+
+/* Side panels (calendar meetings): slide in from the right. */
+@keyframes side-panel-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.side-panel { animation: side-panel-in 0.18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }

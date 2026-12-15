@@ -191,8 +191,9 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
     return () => document.removeEventListener("keydown", k);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(0,3,33,0.35)] p-0 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[92vh] w-full max-w-[560px] flex-col overflow-y-auto rounded-t-card bg-white p-5 shadow-xl sm:rounded-card">
+    // Opens as a panel from the right side, with the calendar still visible behind it.
+    <div className="fixed inset-0 z-50 flex justify-end bg-[rgba(0,3,33,0.18)]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="side-panel flex h-full w-full max-w-[460px] flex-col overflow-y-auto border-l border-line-soft bg-white p-5 shadow-xl">
         <div className="mb-3 flex items-start justify-between gap-3">
           <h2 className="text-[17px] font-semibold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-control text-slate hover:bg-[#F4F5F2]"><Icon name="close" size={16} /></button>

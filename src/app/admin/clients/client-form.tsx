@@ -190,6 +190,8 @@ function PackagePricing({ client, billing, seoPlan, val, fe }: { client?: Client
           </div>
         )}
 
+        <LandingAddon billing={billing} val={val} />
+
         <input type="hidden" name="seo_field" value="1" />
         <SeoPlanFields on={seo} setOn={setSeo} plan={seoPlan} start={client?.seo_start ?? null} showCurrency={!mk} currency={val("currency", billing?.currency ?? "USD")} usdOnly={!!mk && mkList !== null} error={fe.seo_plan} />
 
@@ -257,6 +259,31 @@ function SeoPlanFields({ on, setOn, plan, start, showCurrency, currency, usdOnly
             {" "}· invoiced each month in advance: the month&apos;s price and its backlinks cost as separate lines.
           </p>
         </>
+      )}
+    </div>
+  );
+}
+
+// An extra landing page on top of the website package, e.g. for a campaign. One-time price.
+function LandingAddon({ billing, val }: { billing?: ClientPrivate | null; val: Val }) {
+  const [on, setOn] = useState(val("landing_on", billing?.landing_fee != null ? "on" : "") === "on");
+  return (
+    <div className="flex flex-col gap-3 rounded-control border border-line-soft px-3.5 py-3">
+      <input type="hidden" name="landing_field" value="1" />
+      <label className="flex items-center gap-2.5 font-medium">
+        <input type="checkbox" name="landing_on" checked={on} onChange={(e) => setOn(e.target.checked)} className="size-4 accent-[#1A6647]" />
+        Extra landing page
+        <span className="text-[13px] font-normal text-slate">on top of the website package · ${WEBSITE_PRICE.landing_page} one-time</span>
+      </label>
+      {on && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Price (one-time, USD)" htmlFor="landing_fee">
+            <Input id="landing_fee" name="landing_fee" inputMode="decimal" placeholder={String(WEBSITE_PRICE.landing_page)} defaultValue={val("landing_fee", billing?.landing_fee != null ? String(billing.landing_fee) : String(WEBSITE_PRICE.landing_page))} />
+          </Field>
+          <Field label="Built in" htmlFor="landing_built_on" optional hint="Used for the website income chart.">
+            <Input id="landing_built_on" name="landing_built_on" type="month" defaultValue={val("landing_built_on", billing?.landing_built_on ? billing.landing_built_on.slice(0, 7) : "")} />
+          </Field>
+        </div>
       )}
     </div>
   );

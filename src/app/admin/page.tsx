@@ -71,6 +71,13 @@ export default async function AdminOverview() {
     const fee = b?.website_fee != null ? Number(b.website_fee) : WEBSITE_PRICE[c.website_package as WebsitePackage] ?? 0;
     return { fee, day: (b?.website_built_on ?? b?.billing_start ?? c.created_at).slice(0, 10) };
   }).filter((w) => w.fee > 0);
+  // Extra landing pages count too, in the month they were built.
+  for (const b of (bills ?? []) as ClientPrivate[]) {
+    if (b.landing_fee != null && Number(b.landing_fee) > 0) {
+      const c = clients.find((x) => x.id === b.client_id);
+      websites.push({ fee: Number(b.landing_fee), day: (b.landing_built_on ?? b.billing_start ?? c?.created_at ?? new Date().toISOString()).slice(0, 10) });
+    }
+  }
   const inWindow = websites.filter((w) => w.day >= months[0].start);
   const websiteSeries = months.map((m) => ({
     month: m.start, label: m.label.split(" ")[0].slice(0, 3),

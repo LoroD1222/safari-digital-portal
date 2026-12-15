@@ -208,6 +208,8 @@ export type ClientPrivate = {
   discount_type?: DiscountType; discount_value?: number | null;
   website_fee?: number | null; website_discount_type?: DiscountType; website_discount_value?: number | null;
   website_built_on?: string | null; // first day of the month the website was built
+  landing_fee?: number | null; // extra landing page on top of the website package (one-time, USD)
+  landing_built_on?: string | null; // first day of the month it was built
 };
 
 // List price minus a discount (percent or fixed amount), never below zero.

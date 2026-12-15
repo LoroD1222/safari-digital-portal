@@ -200,7 +200,7 @@ export function MetaEventsForm({ clientId, datasetId, hasToken }: { clientId: st
         <Field label="Dataset access token" htmlFor="meta_capi_token" optional
           hint={hasToken ? "A token is saved (hidden). Paste a new one to replace it." : "Only if the dataset can't be shared with Safari Digital yet: Events Manager → dataset → Settings → Conversions API → Generate access token."}>
           <Input id="meta_capi_token" name="meta_capi_token" type="text" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true"
-            style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} placeholder={hasToken ? "••••••••  saved" : "Paste token (starts with EAA)"} />
+            style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} placeholder={hasToken ? "••••••••  saved" : "Paste token (starts with EA)"} />
         </Field>
         {hasToken && (
           <label className="flex items-center gap-2 text-[13px]">

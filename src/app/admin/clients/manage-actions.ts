@@ -180,10 +180,11 @@ export async function saveMetaDataset(clientId: string, _: FormState, form: Form
   const supabase = await createClient();
   const { error } = await supabase.from("clients").update({ meta_dataset_id: id || null }).eq("id", clientId);
   if (error) return { error: /meta_dataset_id/.test(error.message) ? "Run 0008_meta_events.sql in Supabase first." : error.message };
-  const token = str(form, "meta_capi_token");
+  // Meta tokens start with "EA" (EAA…, EAG… for newer Events Manager tokens). Drop any spaces or line breaks from copying.
+  const token = str(form, "meta_capi_token").replace(/\s+/g, "");
   const clear = form.get("clear_capi_token") === "on";
   if (token || clear) {
-    if (token && !/^EAA[A-Za-z0-9_-]{40,}$/.test(token)) return { error: "That doesn't look like a Meta access token (they start with EAA). Copy it again from Events Manager → Settings → Conversions API." };
+    if (token && !/^EA[A-Za-z0-9_-]{40,}$/.test(token)) return { error: "That doesn't look like a Meta access token (they start with EA). Copy it again from Events Manager → Settings → Conversions API." };
     const { error: e2 } = await supabase.from("client_private").upsert({ client_id: clientId, meta_capi_token: clear ? null : token });
     if (e2) return { error: /meta_capi_token/.test(e2.message) ? "Run 0009_dataset_token.sql in Supabase first." : e2.message };
   }

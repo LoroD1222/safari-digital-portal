@@ -7,8 +7,8 @@ import { monthBounds } from "./dates";
 import { logActivity } from "./activity";
 import { invoicePdf, type InvoicePdfData } from "./invoice-pdf";
 import {
-  MARKETING_FEATURES, MARKETING_LABEL, MARKETING_PRICE, discounted, formatMoney, invoiceTotal,
-  type DiscountType, type Invoice, type InvoiceItem, type MarketingPackage,
+  MARKETING_FEATURES, MARKETING_LABEL, MARKETING_PRICE, discounted, formatMoney, introDiscount, invoiceTotal,
+  type DiscountType, type IntroDiscount, type Invoice, type InvoiceItem, type MarketingPackage,
 } from "./types";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -47,10 +47,19 @@ export async function monthlyItems(db: Admin, clientId: string, period: string):
   const list = MARKETING_PRICE[pkg];
   const details = MARKETING_FEATURES[pkg]?.join(" · ") ?? null;
   const title = `${MARKETING_LABEL[pkg]} Marketing · ${label}`;
+  // Months 1–3 can have their own discount, used instead of the regular one.
+  const intro = introDiscount(p?.intro_discounts as IntroDiscount[] | null, p?.billing_start ?? c?.created_at, period);
+  const introLine = (base: number) => {
+    if (!intro) return [];
+    const off = Math.round((base - discounted(base, intro.type, intro.value)) * 100) / 100;
+    return off > 0 ? [{ description: `Discount, month ${intro.month}${intro.type === "percent" ? ` (${intro.value}%)` : ""}`, amount: -off }] : [];
+  };
   if (list === null) {
-    return [{ description: title, details, amount: Number(p?.monthly_fee ?? 0) }, ...seo];
+    const base = Number(p?.monthly_fee ?? 0);
+    return [{ description: title, details, amount: base }, ...introLine(base), ...seo];
   }
   const items: InvoiceItem[] = [{ description: title, details, amount: list }];
+  if (intro) return [...items, ...introLine(list), ...seo];
   const type = (p?.discount_type ?? "percent") as DiscountType;
   const value = Number(p?.discount_value ?? 0);
   const final = discounted(list, type, value);

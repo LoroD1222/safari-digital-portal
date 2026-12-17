@@ -126,8 +126,6 @@ function PackagePricing({ client, billing, seoPlan, val, fe }: { client?: Client
   const [seo, setSeo] = useState(val("seo_enabled", client?.seo_enabled ? "on" : "") === "on");
   const [dType, setDType] = useState<DiscountType>((val("discount_type", billing?.discount_type) || "percent") as DiscountType);
   const [dVal, setDVal] = useState(val("discount_value", billing?.discount_value ? String(billing.discount_value) : ""));
-  const [wType, setWType] = useState<DiscountType>((val("website_discount_type", billing?.website_discount_type) || "percent") as DiscountType);
-  const [wVal, setWVal] = useState(val("website_discount_value", billing?.website_discount_value ? String(billing.website_discount_value) : ""));
 
   const mkList = mk ? MARKETING_PRICE[mk as MarketingPackage] : null;
   const webList = web ? WEBSITE_PRICE[web as WebsitePackage] : null;
@@ -165,6 +163,7 @@ function PackagePricing({ client, billing, seoPlan, val, fe }: { client?: Client
             ))}
         </div>
         {mk && mkList !== null && <Summary list={mkList} final={discounted(mkList, dType, num(dVal))} per=" / month" type={dType} value={num(dVal)} />}
+        {mk && <IntroDiscounts billing={billing} val={val} />}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Website" htmlFor="website_package">
@@ -173,15 +172,14 @@ function PackagePricing({ client, billing, seoPlan, val, fe }: { client?: Client
               {Object.entries(WEBSITE_LABEL).map(([v, l]) => { const p = WEBSITE_PRICE[v as WebsitePackage]; return <option key={v} value={v}>{l} · {p ? `$${p} one-time` : "custom"}</option>; })}
             </Select>
           </Field>
-          {web && (webList !== null
-            ? <DiscountInputs prefix="website_" type={wType} value={wVal} setType={setWType} setValue={setWVal} />
-            : (
-              <Field label="Website price (one-time, USD)" htmlFor="website_fee">
-                <Input id="website_fee" name="website_fee" inputMode="decimal" placeholder="e.g. 2500" defaultValue={val("website_fee", billing?.website_fee != null ? String(billing.website_fee) : "")} />
-              </Field>
-            ))}
+          {web && (
+            // Any price per client; it starts at the package's list price.
+            <Field label="Website price (one-time, USD)" htmlFor="website_fee" hint={webList !== null ? `List price $${webList}. Change it for this client if needed.` : "Custom package: enter the agreed price."}>
+              <Input key={web} id="website_fee" name="website_fee" inputMode="decimal" placeholder={webList !== null ? String(webList) : "e.g. 2500"}
+                defaultValue={val("website_fee", billing?.website_fee != null && web === client?.website_package ? String(billing.website_fee) : webList !== null ? String(webList) : "")} />
+            </Field>
+          )}
         </div>
-        {web && webList !== null && <Summary list={webList} final={discounted(webList, wType, num(wVal))} per=" one-time" type={wType} value={num(wVal)} />}
         {web && (
           <div className="max-w-[240px]">
             <Field label="Website built in" htmlFor="website_built_on" optional hint="The month the website was finished. Used for the website income chart.">
@@ -285,6 +283,43 @@ function LandingAddon({ billing, val }: { billing?: ClientPrivate | null; val: V
           </Field>
         </div>
       )}
+    </div>
+  );
+}
+
+// A different marketing discount for the first three months (from "Paying since"),
+// used instead of the regular discount in those months. Empty = regular price.
+function IntroDiscounts({ billing, val }: { billing?: ClientPrivate | null; val: Val }) {
+  const saved = billing?.intro_discounts ?? [];
+  const [open, setOpen] = useState(saved.some((d) => Number(d?.value) > 0));
+  return (
+    <div className="flex flex-col gap-3 rounded-control border border-line-soft px-3.5 py-3">
+      <input type="hidden" name="intro_field" value="1" />
+      <label className="flex items-center gap-2.5 font-medium">
+        <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} className="size-4 accent-[#1A6647]" />
+        Discount for the first months
+        <span className="text-[13px] font-normal text-slate">replaces the regular discount in months 1–3</span>
+      </label>
+      {open ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[1, 2, 3].map((n) => {
+            const d = saved[n - 1];
+            return (
+              <Field key={n} label={["First", "Second", "Third"][n - 1] + " month"} htmlFor={`intro${n}_discount_value`} optional>
+                <div className="grid grid-cols-[minmax(0,1fr)_72px] gap-2">
+                  <Input id={`intro${n}_discount_value`} name={`intro${n}_discount_value`} inputMode="decimal" placeholder="0"
+                    defaultValue={val(`intro${n}_discount_value`, d && Number(d.value) > 0 ? String(d.value) : "")} />
+                  <Select aria-label={`Month ${n} discount type`} name={`intro${n}_discount_type`} defaultValue={val(`intro${n}_discount_type`, d?.type ?? "percent")}>
+                    <option value="percent">%</option>
+                    <option value="amount">$</option>
+                  </Select>
+                </div>
+              </Field>
+            );
+          })}
+        </div>
+      ) : null}
+      <p className="text-xs text-slate">Counted from <em>Paying since</em> (or the day the client was added). Invoices for those months show the discount as its own line.</p>
     </div>
   );
 }

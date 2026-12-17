@@ -63,8 +63,17 @@ function readPrivate(form: FormData): { values: Record<string, unknown>; error?:
   const webList = web ? WEBSITE_PRICE[web] : null;
   const typedWeb = money(form, "website_fee");
   if ("error" in typedWeb) return { values: {}, error: "The website price must be a number." };
-  const webFee = !web ? null : webList !== null ? discounted(webList, wd.type, wd.value) : typedWeb.value;
+  // The typed price wins; an empty box falls back to the list price.
+  const webFee = !web ? null : typedWeb.value ?? webList;
 
+
+  // Marketing discount for months 1–3 (instead of the regular discount in those months).
+  const intro: { type: DiscountType; value: number }[] = [];
+  for (const n of [1, 2, 3]) {
+    const d = readDiscount(form, `intro${n}_`);
+    if ("error" in d) return { values: {}, error: `Month ${n} discount: ${d.error}` };
+    intro.push(d);
+  }
 
   const landingOn = form.get("landing_on") === "on";
   const landing = money(form, "landing_fee");
@@ -80,9 +89,10 @@ function readPrivate(form: FormData): { values: Record<string, unknown>; error?:
       currency: mk && mkList !== null ? "USD" : (oneOf(form, "currency", ["USD", "TZS"]) ?? "USD"),
       discount_type: d.type, discount_value: mkList !== null ? d.value : 0,
       website_fee: webFee,
-      website_discount_type: wd.type, website_discount_value: webList !== null ? wd.value : 0,
+      website_discount_type: "percent", website_discount_value: 0,
       billing_start: start && /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : null,
       website_built_on: web && built && /^\d{4}-\d{2}$/.test(built) ? `${built}-01` : null,
+      ...(form.has("intro_field") ? { intro_discounts: mk && intro.some((d) => d.value > 0) ? intro : null } : {}),
       ...(form.has("landing_field") ? {
         landing_fee: landingOn ? (landing.value ?? WEBSITE_PRICE.landing_page) : null,
         landing_built_on: landingOn && landingBuilt && /^\d{4}-\d{2}$/.test(landingBuilt) ? `${landingBuilt}-01` : null,
@@ -121,6 +131,7 @@ async function saveSeoPlan(supabase: Awaited<ReturnType<typeof createClient>>, c
 async function savePrivate(supabase: Awaited<ReturnType<typeof createClient>>, clientId: string, values: Record<string, unknown>) {
   const { error } = await supabase.from("client_private").upsert({ client_id: clientId, ...values });
   if (!error) return null;
+  if (/intro_discounts/.test(error.message)) return "Run 0048_intro_discounts.sql in Supabase to save the first-months discount.";
   if (/landing_/.test(error.message)) return "Run 0047_landing_addon.sql in Supabase to save the extra landing page.";
   if (/website_built_on/.test(error.message)) return "Run 0019_website_month.sql in Supabase to save the website month.";
   if (/discount|website_fee/.test(error.message)) return "Run 0010_packages.sql in Supabase to save package prices and discounts.";

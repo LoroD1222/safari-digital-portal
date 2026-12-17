@@ -1,6 +1,6 @@
 // The admin payments calendar: what was paid, what falls due, and the monthly fees still to be invoiced.
 import { seoAmount, type SeoPlan } from "./seo-plan";
-import { MARKETING_PRICE, discounted, invoiceState, type DiscountType, type Invoice, type MarketingPackage } from "./types";
+import { MARKETING_PRICE, discounted, introDiscount, invoiceState, type DiscountType, type IntroDiscount, type Invoice, type MarketingPackage } from "./types";
 
 export type PayKind = "paid" | "due" | "overdue" | "draft" | "expected";
 export type PayEvent = {
@@ -12,6 +12,7 @@ export type BillableClient = {
   id: string; name: string; marketing_package: MarketingPackage | null; account_status: string | null; is_internal?: boolean | null;
   monthly_fee?: number | null; discount_type?: DiscountType | null; discount_value?: number | null; billing_start?: string | null;
   seo_enabled?: boolean | null; currency?: string | null;
+  intro_discounts?: IntroDiscount[] | null; created_at?: string | null;
 };
 
 // Monthly invoices are prepared on the 1st and due 14 days later.
@@ -21,7 +22,10 @@ export function monthlyAmount(c: BillableClient, plan?: SeoPlan, period = "") {
   const seo = c.seo_enabled ? seoAmount(plan, period) : 0;
   if (!c.marketing_package) return seo;
   const list = MARKETING_PRICE[c.marketing_package];
-  if (list === null) return Number(c.monthly_fee ?? 0) + seo;
+  // Months 1–3 can have their own discount, used instead of the regular one.
+  const intro = period ? introDiscount(c.intro_discounts, c.billing_start ?? c.created_at, period) : null;
+  if (list === null) return (intro ? discounted(Number(c.monthly_fee ?? 0), intro.type, intro.value) : Number(c.monthly_fee ?? 0)) + seo;
+  if (intro) return discounted(list, intro.type, intro.value) + seo;
   return discounted(list, (c.discount_type ?? "percent") as DiscountType, Number(c.discount_value ?? 0)) + seo;
 }
 

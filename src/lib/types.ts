@@ -210,7 +210,24 @@ export type ClientPrivate = {
   website_built_on?: string | null; // first day of the month the website was built
   landing_fee?: number | null; // extra landing page on top of the website package (one-time, USD)
   landing_built_on?: string | null; // first day of the month it was built
+  intro_discounts?: IntroDiscount[] | null; // marketing discount for months 1–3, instead of the regular one
 };
+
+export type IntroDiscount = { type: DiscountType; value: number };
+
+// Which of the first three months a billing period is (1, 2 or 3), counted from the start month; else null.
+export function introMonth(start: string | null | undefined, period: string) {
+  if (!start) return null;
+  const n = (Number(period.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(period.slice(5, 7)) - Number(start.slice(5, 7)) + 1;
+  return n >= 1 && n <= 3 ? n : null;
+}
+
+// The intro discount for this period, if one is set (value above 0).
+export function introDiscount(intro: IntroDiscount[] | null | undefined, start: string | null | undefined, period: string) {
+  const n = introMonth(start, period);
+  const d = n ? intro?.[n - 1] : null;
+  return n && d && Number(d.value) > 0 ? { month: n, type: d.type, value: Number(d.value) } : null;
+}
 
 // List price minus a discount (percent or fixed amount), never below zero.
 export function discounted(list: number, type: DiscountType, value: number) {

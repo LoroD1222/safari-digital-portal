@@ -1,6 +1,8 @@
 // Dev tasks: projects (websites, landing pages) and small fixes for each client,
 // sent for review by the developer and approved or sent back by an admin.
 
+import type { Area } from "./team-tasks";
+
 export type TaskKind = "project" | "fix";
 export type TaskStatus = "todo" | "doing" | "review" | "changes" | "done";
 export type Priority = "low" | "normal" | "high";
@@ -11,6 +13,7 @@ export type DevTask = {
   priority: Priority; due_date: string | null; assignee: string | null; round: number; links: TaskLink[];
   created_by: string | null; created_at: string; updated_at: string; done_at: string | null;
   images?: string[];
+  area?: Area; month?: string | null; target?: number | null; made?: number; source_key?: string | null; // 0049
 };
 export type TaskItem = { id: string; task_id: string; label: string; done: boolean; position: number };
 export type TaskEvent = {

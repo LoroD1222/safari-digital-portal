@@ -1,14 +1,15 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Input } from "@/components/ui";
+import { Alert, Button, Input, Select } from "@/components/ui";
 import { Icon } from "@/components/icons";
-import { inviteDeveloper, newDeveloperLink, removeDeveloper, type DevInviteState } from "./team-actions";
+import { AREAS, type Area } from "@/lib/team-tasks";
+import { inviteDeveloper, newDeveloperLink, removeDeveloper, setAreaOwner, type DevInviteState } from "./team-actions";
 
 export type Dev = { id: string; name: string; email: string; signedIn: boolean };
 
-// Invite developers: they get their own "My tasks" dashboard and nothing else.
-export function Developers({ devs }: { devs: Dev[] }) {
+// Who owns each area, and team logins (tasks and client deliverables only).
+export function Developers({ devs, team, owners }: { devs: Dev[]; team: { id: string; name: string }[]; owners: Partial<Record<Area, string | null>> }) {
   const router = useRouter();
   const [open, setOpen] = useState(devs.length === 0);
   const [state, action, inviting] = useActionState<DevInviteState, FormData>(inviteDeveloper, {});
@@ -22,10 +23,21 @@ export function Developers({ devs }: { devs: Dev[] }) {
     <section aria-labelledby="devs-title" className="flex flex-col gap-3 rounded-card border border-line p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 id="devs-title" className="text-[15px] font-semibold">Developers</h2>
-          <p className="text-[13px] text-slate">They sign in to their own dashboard with only their dev tasks. No clients, inquiries or money.</p>
+          <h2 id="devs-title" className="text-[15px] font-semibold">Team</h2>
+          <p className="text-[13px] text-slate">New tasks go to the area&apos;s owner. Team logins see tasks and what clients are due. Sales also gets cold calling, the calendar and Safari Digital&apos;s own inquiries. Nobody here sees prices or invoices.</p>
         </div>
-        {!open && <Button variant="secondary" className="h-9" onClick={() => setOpen(true)}>+ Invite a developer</Button>}
+        {!open && <Button variant="secondary" className="h-9" onClick={() => setOpen(true)}>+ Invite someone</Button>}
+      </div>
+
+      <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        {AREAS.map((a) => (
+          <label key={a.key} className="flex flex-col gap-1 text-[13px] font-medium">{a.label}
+            <Select value={owners[a.key] ?? ""} disabled={pending} onChange={(e) => { const v = e.target.value || null; run(() => setAreaOwner(a.key, v)); }}>
+              <option value="">Nobody yet</option>
+              {team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+          </label>
+        ))}
       </div>
 
       {devs.length > 0 && (
@@ -50,9 +62,10 @@ export function Developers({ devs }: { devs: Dev[] }) {
 
       {open && (
         <form action={(f) => { setMsg(null); action(f); }} className="flex flex-col gap-3 rounded-control bg-sidebar p-3.5">
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-[13px] font-medium">Name<Input name="name" placeholder="e.g. Rodriss" /></label>
-            <label className="flex flex-col gap-1 text-[13px] font-medium">Email<Input name="email" type="email" required placeholder="developer@email.com" /></label>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <label className="flex flex-col gap-1 text-[13px] font-medium">Name<Input name="name" placeholder="e.g. Zenaice" /></label>
+            <label className="flex flex-col gap-1 text-[13px] font-medium">Email<Input name="email" type="email" required placeholder="name@email.com" /></label>
+            <label className="flex flex-col gap-1 text-[13px] font-medium">Area<Select name="area" defaultValue="content">{AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}</Select></label>
           </div>
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="send_email" className="size-4 accent-[#1A6647]" />Email them the invite <span className="text-slate">(otherwise copy the link and send it on WhatsApp)</span></label>
           <div className="flex gap-2">

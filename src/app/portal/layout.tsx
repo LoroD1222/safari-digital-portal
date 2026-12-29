@@ -46,7 +46,8 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
       // Tasks waiting on this person: given back with changes, or not started (0 until 0039 has run).
       const { count: myTasks } = await supabase.from("dev_tasks").select("id", { count: "exact", head: true })
         .eq("assignee", viewer.id).in("status", ["changes", "todo"]);
-      nav.push({ href: "/portal/tasks", label: "Dev tasks", icon: "code", badge: myTasks ?? 0 });
+      nav.push({ href: "/portal/tasks", label: "Tasks", icon: "check", badge: myTasks ?? 0 });
+      nav.push({ href: "/portal/due", label: "Due this month", icon: "clipboard" });
     }
     nav.push({ href: "/portal/followups", label: "Follow-ups", icon: "mail" });
     nav.push({ href: "/portal/requests", label: "Requests", icon: "message", badge: replies ?? 0 });

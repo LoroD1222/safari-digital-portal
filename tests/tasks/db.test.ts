@@ -52,15 +52,42 @@ describe("developer login", () => {
   });
 });
 
-describe("James gets every task", () => {
-  it("assigns new tasks to the developer called James, whatever was picked", async () => {
-    const J = "00000000-0000-0000-0000-0000000000da";
-    await db.exec(`insert into auth.users (id, email) values ('${J}', 'rodrissjames@x.com');
-      insert into public.profiles (id, email, role, full_name) values ('${J}', 'rodrissjames@x.com', 'developer', 'Rodriss James')
+describe("who gets a new task", () => {
+  const J = "00000000-0000-0000-0000-0000000000da", Z = "00000000-0000-0000-0000-0000000000db";
+  const who = async (title: string) => (await db.query<{ assignee: string | null }>(`select assignee from public.dev_tasks where title = '${title}'`)).rows[0]?.assignee;
+  it("the person picked, else the area's owner, else James for dev", async () => {
+    await db.exec(`insert into auth.users (id, email) values ('${J}', 'rodrissjames@x.com'), ('${Z}', 'z@x.com');
+      insert into public.profiles (id, email, role, full_name) values ('${J}', 'rodrissjames@x.com', 'developer', 'Rodriss James'), ('${Z}', 'z@x.com', 'developer', 'Zenaice')
         on conflict (id) do update set role = excluded.role, full_name = excluded.full_name;
-      insert into public.dev_tasks (title, assignee) values ('Fix footer', '${ADMIN}');`);
-    const [r] = (await db.query<{ assignee: string }>(`select assignee from public.dev_tasks where title = 'Fix footer'`)).rows;
-    expect(r.assignee).toBe(J);
+      update public.team_areas set owner = '${Z}' where area = 'content';
+      insert into public.dev_tasks (title, assignee) values ('Picked', '${ADMIN}');
+      insert into public.dev_tasks (title) values ('Fix footer');
+      insert into public.dev_tasks (title, area) values ('Write captions', 'content'), ('Call leads', 'sales');`);
+    expect(await who("Picked")).toBe(ADMIN);
+    expect(await who("Fix footer")).toBe(J);
+    expect(await who("Write captions")).toBe(Z);
+    expect(await who("Call leads")).toBeNull();
+  });
+});
+
+describe("monthly client tasks", () => {
+  const add = (month: string) => db.query(`insert into public.dev_tasks (client_id, title, area, month, target, source_key) values ('${GT}', 'Ad creatives', 'design', '${month}', 4, 'creatives') returning id`);
+  it("are added once a month, and stay deleted when deleted", async () => {
+    expect((await add("2027-01-01")).rows).toHaveLength(1);
+    expect((await add("2027-01-01")).rows).toHaveLength(0);
+    await db.exec(`delete from public.dev_tasks where source_key = 'creatives'`);
+    expect((await add("2027-01-01")).rows).toHaveLength(0);
+    expect((await add("2027-02-01")).rows).toHaveLength(1);
+  });
+  it("clients can't see areas or extras; the team can read but not change them", async () => {
+    await db.exec(`insert into public.client_monthly (client_id, title, area) values ('${GT}', 'New ad video', 'design')`);
+    await as(CLIENT);
+    expect((await db.query(`select * from public.client_monthly`)).rows).toHaveLength(0);
+    expect((await db.query(`select * from public.team_areas`)).rows).toHaveLength(0);
+    await as(DEV);
+    expect((await db.query(`select * from public.client_monthly`)).rows).toHaveLength(1);
+    await expect(db.exec(`insert into public.client_monthly (client_id, title, area) values ('${GT}', 'x', 'design')`)).rejects.toThrow();
+    await as(null);
   });
 });
 

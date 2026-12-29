@@ -3,7 +3,7 @@ import { AccountFooter } from "@/components/account-footer";
 import { requireTeam } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
-// The developer's own dashboard: only Dev tasks.
+// The team's own dashboard: tasks and what clients are due. No inquiries or money.
 export default async function DevLayout({ children }: LayoutProps<"/dev">) {
   const viewer = await requireTeam();
   // Tasks waiting on this person: not started, or sent back with changes.
@@ -11,10 +11,10 @@ export default async function DevLayout({ children }: LayoutProps<"/dev">) {
     .eq("assignee", viewer.id).in("status", ["changes", "todo"]);
   return (
     <AppShell
-      navLabel="Development"
-      badge="Developer"
-      nav={[{ href: "/dev/tasks", label: "My tasks", icon: "code", badge: count ?? 0 }]}
-      footer={<AccountFooter name={viewer.fullName ?? viewer.email} sub="Safari Digital · Developer" />}
+      navLabel="Team"
+      badge="Team"
+      nav={[{ href: "/dev/tasks", label: "Tasks", icon: "check", badge: count ?? 0 }, { href: "/dev/due", label: "Due this month", icon: "clipboard" }]}
+      footer={<AccountFooter name={viewer.fullName ?? viewer.email} sub="Safari Digital" />}
     >
       {children}
     </AppShell>

@@ -55,3 +55,16 @@ npm run dev
   `email.complained`, `email.delivered`) and put its signing secret in `RESEND_WEBHOOK_SECRET`.
 - Replies are **not** detected automatically (no inbox connection). Operators click "Guest replied" on the inquiry, or move the card.
 - Follow-ups only start once the operator confirms they sent the stage's message ("Yes, sent" after moving a card, or "I sent the quote" in the inquiry).
+
+## Team tasks and monthly client deliverables
+
+- Migration: `0049_team_tasks.sql` (run after `0048`, before deploying the code).
+- **Tasks** (Admin, team logins, Safari Digital's own account): one board for dev, sales, content, marketing and design. New tasks go to the area's owner, set under Tasks → Team.
+- **Due this month**: every marketing client gets 1 ad video, 3 static ads and 1 landing page (`EVERY_MONTH` in `src/lib/team-tasks.ts`), plus their Reels/posts plan, a strategy call (Scale and Partner), SEO work, and any extras added for that client.
+- `/api/cron/monthly-tasks` adds them on the 1st, and checks daily for clients who joined since. Nothing is added twice, and deleted tasks stay deleted.
+- Dev, content and design tasks are reviewed by an admin; sales and marketing mark their own done.
+
+## Handing out tasks from Claude
+
+- `/api/mcp` is a small MCP server: see the team and clients, list tasks, delegate tasks, update a task. It can't delete, and has no contact details, inquiries or prices.
+- Set `PORTAL_MCP_KEY` in Vercel (32+ random characters) and redeploy. In Claude, add a custom connector with the URL `https://portal.safaridigital.co.tz/api/mcp` and a request header `Authorization: Bearer <key>`. To cut access, change the key.

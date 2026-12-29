@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { AREAS, isArea, needsReview, type Area } from "@/lib/team-tasks";
 import { siteOrigin } from "@/lib/origin";
 import { emailConfigured, send } from "@/lib/email";
 
@@ -21,17 +22,17 @@ async function emailDeveloper(email: string, link: string | null, origin: string
   const login = (process.env.PORTAL_URL?.replace(/\/$/, "") || origin) + "/login";
   return send([email], link ? {
     toDeveloper: true,
-    subject: "You're invited to Safari Digital's dev tasks",
+    subject: "You're invited to Safari Digital's tasks",
     heading: "Welcome to Safari Digital",
-    intro: "Lovro invited you to the Safari Digital portal as a developer. You'll see the websites, landing pages and fixes assigned to you, send them for review and get feedback there.",
+    intro: "Lovro invited you to the Safari Digital team portal. You'll see your tasks and what each client is due this month, and get feedback there.",
     rows: [["Your login", email]],
     path: "/login", url: link, button: "Set your password",
     footer: "The button works once and expires after 24 hours. If it has expired, ask Lovro for a new link.",
   } : {
     toDeveloper: true,
-    subject: "You now have developer access to the Safari Digital portal",
-    heading: "You've been added as a developer",
-    intro: "Sign in with your existing password to see your dev tasks.",
+    subject: "You now have team access to the Safari Digital portal",
+    heading: "You've been added to the team",
+    intro: "Sign in with your existing password to see your tasks.",
     path: "/login", url: login, button: "Sign in",
   }, origin);
 }
@@ -48,13 +49,22 @@ export async function inviteDeveloper(_: DevInviteState, form: FormData): Promis
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const name = String(form.get("name") ?? "").trim().slice(0, 120) || null;
   const sendEmail = form.get("send_email") === "on";
-  if (!isEmail(email)) return { error: "Enter the developer's email address." };
+  const area: Area = isArea(form.get("area")) ? (form.get("area") as Area) : "dev";
+  if (!isEmail(email)) return { error: "Enter their email address." };
   const admin = createAdminClient();
   const origin = await siteOrigin();
+  // Sales works on Safari Digital's own account: cold calling, calendar, its inquiries and pipeline, plus tasks.
+  // Everyone else gets a team login: tasks and what clients are due.
+  let home: string | null = null;
+  if (area === "sales") {
+    const { data: own } = await admin.from("clients").select("id").eq("is_internal", true).order("created_at").limit(1).maybeSingle();
+    if (!own) return { error: "Mark Safari Digital's own client page as internal first, then invite sales." };
+    home = own.id as string;
+  }
   const { data: existing } = await admin.from("profiles").select("id, role, client_id").ilike("email", email).maybeSingle();
   let userId: string, link: string | null = null;
   if (existing) {
-    if (existing.role === "admin") return { error: "That email is a Safari Digital admin account. Admins already see Dev tasks." };
+    if (existing.role === "admin") return { error: "That email is a Safari Digital admin account. Admins already see Tasks." };
     if (existing.client_id) {
       // A login on Safari Digital's own account becomes a developer (and stops getting that account's emails).
       const { data: c } = await admin.from("clients").select("name, is_internal").eq("id", existing.client_id).maybeSingle();
@@ -75,15 +85,16 @@ export async function inviteDeveloper(_: DevInviteState, form: FormData): Promis
     await needsPassword(userId);
     link = safeLink(origin, data.properties.hashed_token, "invite");
   }
-  const { error } = await admin.from("profiles").update({ role: "developer", client_id: null, ...(name ? { full_name: name } : {}) }).eq("id", userId);
+  const { error } = await admin.from("profiles").update({ role: home ? "client" : "developer", client_id: home, ...(name ? { full_name: name } : {}) }).eq("id", userId);
   if (error) return { error: migrate(error.message) };
-  // Tasks nobody has yet go to the new developer (0041 assigns every new task to James).
-  await admin.from("dev_tasks").update({ assignee: userId }).is("assignee", null);
+  // An area without an owner is now theirs, with the open tasks waiting in it.
+  const { data: own } = await admin.from("team_areas").select("owner").eq("area", area).maybeSingle();
+  if (!own?.owner) await giveArea(area, userId);
   const emailed = sendEmail ? await emailDeveloper(email, link, origin) : false;
   revalidatePath("/admin/tasks");
   return {
     ok: true, email, link: link ?? undefined, emailed,
-    note: emailed ? `Invite emailed to ${email}.` : link ? "Copy the link below and send it to them (WhatsApp is fine)." : `${email} can now sign in and will see Dev tasks.`,
+    note: emailed ? `Invite emailed to ${email}.` : link ? "Copy the link below and send it to them (WhatsApp is fine)." : `${email} can now sign in and will see Tasks.`,
   };
 }
 
@@ -98,10 +109,32 @@ export async function newDeveloperLink(email: string): Promise<DevInviteState> {
   return { ok: true, email, link, emailed: false, note: "Copy the link below and send it to them (WhatsApp is fine)." };
 }
 
-// Take away developer access (their tasks stay; reassign them).
+async function giveArea(area: Area, owner: string | null) {
+  const admin = createAdminClient();
+  const { error } = await admin.from("team_areas").upsert({ area, owner });
+  if (!error && owner) await admin.from("dev_tasks").update({ assignee: owner }).eq("area", area).is("assignee", null).neq("status", "done");
+  return error;
+}
+
+// New tasks in an area go to its owner. Tasks someone already has stay with them.
+export async function setAreaOwner(area: Area, owner: string | null): Promise<DevInviteState> {
+  await requireAdmin();
+  if (!isArea(area)) return { error: "Unknown area." };
+  const error = await giveArea(area, owner || null);
+  for (const p of ["/admin/tasks", "/portal/tasks", "/dev/tasks", "/admin/due"]) revalidatePath(p);
+  return error ? { error: /team_areas/.test(error.message) ? "Run 0049_team_tasks.sql in Supabase first." : error.message } : { ok: true, note: `${AREAS.find((a) => a.key === area)!.label} updated.${needsReview(area) ? "" : " They mark their own tasks done."}` };
+}
+
+// Take away team access (their tasks stay; reassign them). Their areas wait for a new owner.
 export async function removeDeveloper(profileId: string): Promise<DevInviteState> {
   await requireAdmin();
-  const { error } = await createAdminClient().from("profiles").update({ role: "client" }).eq("id", profileId).eq("role", "developer");
+  const admin = createAdminClient();
+  // Team logins, and logins on Safari Digital's own account (sales). Never an admin or a client's login.
+  const { data: p } = await admin.from("profiles").select("role, client_id, clients(is_internal)").eq("id", profileId).maybeSingle();
+  const account = (Array.isArray(p?.clients) ? p.clients[0] : p?.clients) as { is_internal?: boolean } | null | undefined;
+  if (!p || (p.role !== "developer" && !(p.role === "client" && account?.is_internal))) return { error: "That isn't a team login." };
+  const { error } = await admin.from("profiles").update({ role: "client", client_id: null }).eq("id", profileId);
+  if (!error) await admin.from("team_areas").update({ owner: null }).eq("owner", profileId);
   revalidatePath("/admin/tasks");
   return error ? { error: error.message } : { ok: true, note: "Access removed." };
 }

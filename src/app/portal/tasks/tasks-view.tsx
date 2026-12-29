@@ -5,34 +5,30 @@ import { Alert, Button, Input, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useBase } from "@/lib/use-base";
 import {
-  COLUMNS, PRIORITY_LABEL, STATUS_LABEL, isUrgent, STATUS_TONE, TEMPLATES, avgRounds, dayLabel, eatToday, initials, linksText, whenLabel,
+  COLUMNS, PRIORITY_LABEL, STATUS_LABEL, isOverdue, isUrgent, STATUS_TONE, TEMPLATES, avgRounds, dayLabel, eatToday, initials, linksText, whenLabel,
   type DevTask, type Priority, type TaskEvent, type TaskItem, type TaskKind,
 } from "@/lib/dev-tasks";
+import { AREAS, areaOf, canFinish, countsItself, needsReview, type Area } from "@/lib/team-tasks";
 import {
-  addComment, addItem, createTask, deleteTask, removeItem, reviewTask, setTaskStatus, submitTask, toggleItem, updateTask, type TaskInput,
+  addComment, addItem, createTask, deleteTask, finishTask, removeItem, reviewTask, setMade, setTaskStatus, submitTask, toggleItem, updateTask, type TaskInput,
 } from "./actions";
 import { ImagePicker, Thumbs, useTaskImages } from "./images";
 
 type Person = { id: string; name: string; admin: boolean };
 type Props = {
   now: number; me: string; isAdmin: boolean; tasks: DevTask[]; items: TaskItem[]; events: TaskEvent[];
-  clients: { id: string; name: string }[]; team: Person[]; openId: string | null; imageUrls: Record<string, string>;
+  clients: { id: string; name: string }[]; team: Person[]; owners: Partial<Record<Area, string | null>>; openId: string | null; imageUrls: Record<string, string>;
 };
 type Res = { ok: true; message?: string } | { ok: false; error: string };
-
-const KIND = {
-  project: { label: "Project", short: "Project", bg: "#EDE7FA", fg: "#5B3FA6" },
-  fix: { label: "Small fix", short: "Fix", bg: "#F1F2F4", fg: "#4A4F63" },
-} as const;
 
 export function TasksView(p: Props) {
   const router = useRouter();
   const { base } = useBase();
-  const [kind, setKind] = useState<"all" | TaskKind>("all");
+  const [area, setArea] = useState<"all" | Area>("all");
+  const [who, setWho] = useState(p.isAdmin ? "" : p.me); // your own tasks first
   const [client, setClient] = useState("");
-  const [mine, setMine] = useState(false);
   const [sel, setSel] = useState<string | null>(p.openId);
-  const [creating, setCreating] = useState<null | { title: string; client: string; kind: TaskKind }>(null);
+  const [creating, setCreating] = useState<null | { title: string; client: string; kind: TaskKind; area: Area }>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   // Drag and drop between columns. Moves show at once, then the server catches up.
@@ -59,16 +55,16 @@ export function TasksView(p: Props) {
     return m;
   }, [p.events]);
 
-  const shown = p.tasks.filter((t) => (kind === "all" || t.kind === kind) && (!client || t.client_id === client) && (!mine || t.assignee === p.me));
-  const count = (s: DevTask["status"]) => p.tasks.filter((t) => t.status === s).length;
+  const shown = p.tasks.filter((t) => (area === "all" || areaOf(t.area).key === area) && (!client || t.client_id === client) && (!who || (who === "none" ? !t.assignee : t.assignee === who)));
+  const count = (s: DevTask["status"]) => shown.filter((t) => t.status === s).length;
   const month = eatToday(p.now).slice(0, 7);
-  const doneThisMonth = p.tasks.filter((t) => t.status === "done" && t.done_at && eatToday(Date.parse(t.done_at)).startsWith(month));
+  const doneThisMonth = shown.filter((t) => t.status === "done" && t.done_at && eatToday(Date.parse(t.done_at)).startsWith(month));
   const avg = avgRounds(doneThisMonth);
   const cur = p.tasks.find((t) => t.id === sel) ?? null;
   const urgentOpen = p.tasks.filter((t) => isUrgent({ ...t, status: statusOf(t) }));
   const notify = (m?: string) => { if (m) setToast(m); router.refresh(); };
 
-  // Which moves make sense: the developer moves work between To do and In progress (and back from
+  // Which moves make sense: people move work between To do and In progress (and back from
   // Changes requested); "Ready for review" needs a note, and only admins move a review to Done or back.
   const canDrop = (id: string, to: DevTask["status"]) => {
     const t = p.tasks.find((x) => x.id === id);
@@ -76,8 +72,9 @@ export function TasksView(p: Props) {
     const from = statusOf(t);
     if (from === to) return false;
     if (to === "todo" || to === "doing") return from !== "done" && (from !== "review" || p.isAdmin);
-    if (to === "review") return from === "todo" || from === "doing" || from === "changes";
-    if (to === "done" || to === "changes") return p.isAdmin && from === "review";
+    if (to === "review") return needsReview(t.area) && (from === "todo" || from === "doing" || from === "changes");
+    if (to === "done") return canFinish(t, p.me, p.isAdmin);
+    if (to === "changes") return p.isAdmin && from === "review";
     return false;
   };
   const move = (id: string, to: "todo" | "doing") => {
@@ -103,7 +100,8 @@ export function TasksView(p: Props) {
     if (to === "changes") { setFocus("review"); setToast("Write what needs changing, then press Request changes."); return; }
     if (to === "done") {
       setMoved((m) => ({ ...m, [id]: "done" }));
-      void reviewTask(id, "approve", "").then((r) => {
+      const wasReview = p.tasks.find((x) => x.id === id)?.status === "review";
+      void (wasReview && p.isAdmin ? reviewTask(id, "approve", "") : finishTask(id)).then((r) => {
         if (!r.ok) { setToast(r.error); setMoved((m) => { const n = { ...m }; delete n[id]; return n; }); } else setToast(r.message ?? "Approved.");
         router.refresh();
       });
@@ -114,10 +112,10 @@ export function TasksView(p: Props) {
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Dev tasks</h1>
-          <p className="text-body">Websites, landing pages and fixes for each client. {p.isAdmin ? "The developer sends work for review; you approve it or ask for changes." : "Send work for review when it's ready; Lovro approves it or asks for changes."}</p>
+          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Tasks</h1>
+          <p className="text-body">Everyone&apos;s work, for every client. {p.isAdmin ? "Dev, content and design send work for review; you approve it or ask for changes." : "Send dev, content and design work for review when it\'s ready. Sales and marketing mark their own work done."}</p>
         </div>
-        <Button className="h-9" onClick={() => setCreating({ title: "", client, kind: "project" })}>+ New task</Button>
+        <Button className="h-9" onClick={() => setCreating({ title: "", client, kind: "fix", area: area === "all" ? "dev" : area })}>+ New task</Button>
       </div>
 
       {toast && <Alert tone="success">{toast}</Alert>}
@@ -142,19 +140,25 @@ export function TasksView(p: Props) {
       </section>
 
       <div className="flex flex-wrap items-center gap-2">
-        {([["all", "All"], ["project", "Projects"], ["fix", "Small fixes"]] as const).map(([k, label]) => {
-          const on = kind === k;
-          const n = p.tasks.filter((t) => t.status !== "done" && (k === "all" || t.kind === k)).length;
+        {([["all", "All"], ...AREAS.map((a) => [a.key, a.label] as const)] as (readonly ["all" | Area, string])[]).map(([k, label]) => {
+          const on = area === k;
+          const n = p.tasks.filter((t) => t.status !== "done" && (k === "all" || areaOf(t.area).key === k)).length;
           return (
-            <button key={k} type="button" aria-pressed={on} onClick={() => setKind(k)}
+            <button key={k} type="button" aria-pressed={on} onClick={() => setArea(k)}
               className={`h-8 rounded-full border px-3 text-[13px] font-medium ${on ? "border-forest bg-forest text-white" : "border-field bg-white text-ink hover:border-[#C9CDD6]"}`}>
               {label} <span className="tabular-nums opacity-70">{n}</span>
             </button>
           );
         })}
-        <button type="button" aria-pressed={mine} onClick={() => setMine((v) => !v)}
-          className={`h-8 rounded-full border px-3 text-[13px] font-medium ${mine ? "border-forest bg-forest text-white" : "border-field bg-white text-ink hover:border-[#C9CDD6]"}`}>Assigned to me</button>
         <span className="mx-1 h-5 w-px bg-line" />
+        <label className="inline-flex items-center gap-2 text-[13px] text-slate">Who
+          <Select value={who} onChange={(e) => setWho(e.target.value)} className="h-8 w-auto rounded-full text-[13px]">
+            <option value="">Everyone</option>
+            <option value={p.me}>Me</option>
+            {p.team.filter((m) => m.id !== p.me).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            <option value="none">Nobody yet</option>
+          </Select>
+        </label>
         <label className="inline-flex items-center gap-2 text-[13px] text-slate">Client
           <Select value={client} onChange={(e) => setClient(e.target.value)} className="h-8 w-auto rounded-full text-[13px]">
             <option value="">All clients</option>
@@ -165,7 +169,7 @@ export function TasksView(p: Props) {
 
       {creating
         ? <NewTask p={p} start={creating} onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setSel(id); notify(m); }} />
-        : <QuickAdd p={p} defaultClient={client} onAdded={(m) => notify(m)} onMore={(title, c) => setCreating({ title, client: c, kind: "fix" })} />}
+        : <QuickAdd key={area} p={p} area={area === "all" ? "dev" : area} defaultClient={client} onAdded={(m) => notify(m)} onMore={(title, c, a) => setCreating({ title, client: c, kind: "fix", area: a })} />}
 
       <div className={cur ? "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_440px]" : ""}>
         <div className="-mx-1 min-w-0 overflow-x-auto px-1 pb-2">
@@ -200,10 +204,10 @@ export function TasksView(p: Props) {
                         className={`flex cursor-grab flex-col gap-1.5 rounded-[10px] border px-[11px] py-2.5 text-left transition-shadow hover:shadow-[0_2px_6px_rgba(0,3,33,0.06)] active:cursor-grabbing ${urgent ? "border-l-4 border-[#F3B1AA] border-l-[#D92D20] bg-[#FFF6F5] hover:border-[#E8958C]" : "bg-white hover:border-[#C9CDD6]"} ${on ? "border-brand shadow-[0_0_0_2px_rgba(26,102,71,0.15)]" : urgent ? "" : "border-line"} ${dragId === t.id ? "opacity-50" : ""}`}>
                         {urgent && <span className="inline-flex items-center gap-1 self-start rounded-full bg-[#D92D20] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white"><Icon name="alert" size={11} />Urgent</span>}
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full px-[7px] py-px text-[11px] font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].short}</span>
+                          <span className="rounded-full px-[7px] py-px text-[11px] font-semibold" style={{ background: areaOf(t.area).bg, color: areaOf(t.area).fg }}>{areaOf(t.area).label}</span>
                           <span className="max-w-[120px] truncate text-[11px] text-slate">{(t.client_id && clientName[t.client_id]) || "No client"}</span>
                         </span>
-                        <span className="text-[13px] font-semibold leading-snug">{t.title}</span>
+                        <span className="text-[13px] font-semibold leading-snug">{t.title}{(t.target ?? 1) > 1 && <span className="font-normal text-slate"> · {countsItself(t.source_key) ? `${t.target}` : `${t.status === "done" ? t.target : t.made ?? 0} of ${t.target}`}</span>}</span>
                         {its.length > 0 && (
                           <span className="flex items-center gap-1.5">
                             <span className="h-1 flex-1 overflow-hidden rounded-full bg-[#EEF0F2]"><span className="block h-full bg-brand" style={{ width: `${Math.round((d / its.length) * 100)}%` }} /></span>
@@ -213,9 +217,10 @@ export function TasksView(p: Props) {
                         <span className="flex items-center gap-2 text-[11px] text-slate">
                           {(t.round > 1 || t.status === "changes") && t.status !== "done" && <span className="whitespace-nowrap rounded-full bg-[#FCEBDD] px-1.5 font-semibold text-[#9A4A12]">Round {Math.max(1, t.round)}</span>}
                           {t.status === "done" && t.done_at && <span className="whitespace-nowrap">{dayLabel(eatToday(Date.parse(t.done_at)), p.now)}</span>}
+                          {t.status !== "done" && t.due_date && <span className={`whitespace-nowrap ${isOverdue(t, p.now) ? "font-semibold text-[#B42318]" : ""}`}>{isOverdue(t, p.now) ? "Overdue · " : "Due "}{dayLabel(t.due_date, p.now)}</span>}
                           <span className="flex-1" />
                           {notes > 0 && <span className="inline-flex items-center gap-0.5"><Icon name="chat" size={12} />{notes}</span>}
-                          {t.assignee && <span title={nameOf(t.assignee)} className="flex size-5 items-center justify-center rounded-full bg-[#E7DEF9] text-[9px] font-semibold text-[#3E2A7A]">{initials(person[t.assignee]?.name ?? "?")}</span>}
+                          {t.assignee && <span title={nameOf(t.assignee)} className="flex size-5 flex-none items-center justify-center rounded-full bg-[#E7DEF9] text-[9px] font-semibold text-[#3E2A7A]">{initials(person[t.assignee]?.name ?? "?")}</span>}
                         </span>
                       </button>
                     );
@@ -238,9 +243,9 @@ export function TasksView(p: Props) {
   );
 }
 
-// Type a fix, pick the client, press Enter: it's on the list.
-function QuickAdd({ p, defaultClient, onAdded, onMore }: { p: Props; defaultClient: string; onAdded: (m?: string) => void; onMore: (title: string, client: string) => void }) {
-  const dev = p.team.find((m) => !m.admin && /james/i.test(m.name)) ?? p.team.find((m) => !m.admin);
+// Type a task, pick the area and client, press Enter: it's on the list.
+function QuickAdd({ p, area: startArea, defaultClient, onAdded, onMore }: { p: Props; area: Area; defaultClient: string; onAdded: (m?: string) => void; onMore: (title: string, client: string, area: Area) => void }) {
+  const [area, setArea] = useState<Area>(startArea);
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState(defaultClient);
   const [urgent, setUrgent] = useState(false);
@@ -249,15 +254,18 @@ function QuickAdd({ p, defaultClient, onAdded, onMore }: { p: Props; defaultClie
   const add = () => start(async () => {
     setError(null);
     if (!clientId) { setError("Choose the client first."); return; }
-    const r = await createTask({ kind: "fix", client_id: clientId, title, description: "", due_date: "", priority: urgent ? "high" : "normal", assignee: dev?.id ?? p.me, links: "" });
+    const r = await createTask({ area, kind: "fix", client_id: clientId, title, description: "", due_date: "", priority: urgent ? "high" : "normal", assignee: null, links: "" });
     if (!r.ok) { setError(r.error); return; }
     setTitle(""); setUrgent(false);
     onAdded(`Added "${title.trim()}".`);
   });
   return (
     <div className="flex flex-col gap-1.5">
-      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px_auto_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add(); }}>
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a quick fix… e.g. Change the phone number in the footer" aria-label="Quick fix" />
+      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_130px_180px_auto_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add(); }}>
+        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task… e.g. New ad video" aria-label="New task title" />
+        <Select value={area} onChange={(e) => setArea(e.target.value as Area)} aria-label="Area">
+          {AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+        </Select>
         <Select value={clientId} onChange={(e) => setClientId(e.target.value)} aria-label="Client">
           <option value="">Client…</option>
           {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -268,8 +276,8 @@ function QuickAdd({ p, defaultClient, onAdded, onMore }: { p: Props; defaultClie
         </button>
         <Button type="submit" variant="secondary" disabled={pending || !title.trim()}>Add</Button>
       </form>
-      <button type="button" onClick={() => onMore(title, clientId)} className="self-start text-[13px] font-medium text-brand">
-        + More details: project or fix, description, images, links, who and priority
+      <button type="button" onClick={() => onMore(title, clientId, area)} className="self-start text-[13px] font-medium text-brand">
+        + More details: who, due date, description, images, links and priority
       </button>
       {error && <span role="alert" className="text-xs text-[#B42318]">{error}</span>}
     </div>
@@ -287,9 +295,12 @@ function Tile({ label, value, note, color }: { label: string; value: number; not
 }
 
 const asInput = (t: DevTask): TaskInput => ({
+  area: areaOf(t.area).key,
   kind: t.kind, client_id: t.client_id, title: t.title, description: t.description ?? "", due_date: t.due_date ?? "",
   priority: t.priority, assignee: t.assignee, links: linksText(t.links ?? []),
 });
+
+const person = (p: Props, id: string) => p.team.some((m) => m.id === id);
 
 function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged }: {
   t: DevTask; p: Props; items: TaskItem[]; events: TaskEvent[]; nameOf: (id: string | null) => string;
@@ -338,7 +349,7 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
       <aside aria-label={t.title}
         className="flex flex-col gap-[18px] rounded-card border border-line bg-white px-5 pb-6 pt-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
         <div className="flex items-center gap-2">
-          <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: KIND[t.kind].bg, color: KIND[t.kind].fg }}>{KIND[t.kind].label}</span>
+          <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: areaOf(t.area).bg, color: areaOf(t.area).fg }}>{areaOf(t.area).label}{t.kind === "project" ? " project" : ""}</span>
           <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: tone.bg, color: tone.fg }}>{STATUS_LABEL[t.status]}{t.round > 1 && t.status === "review" ? ` · round ${t.round}` : ""}</span>
           <span className="flex-1" />
           {!editing && <button type="button" onClick={() => { setForm(asInput(t)); setEditing(true); }} className="text-[13px] font-medium text-brand">Edit</button>}
@@ -384,15 +395,35 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
                   {p.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </Select>}
           </div>
-          <div className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
-            <span className="flex h-10 items-center rounded-control bg-sidebar px-3 font-normal">{t.assignee ? nameOf(t.assignee) : "James (once he's invited)"}</span>
-          </div>
+          <label className="flex flex-col gap-1 text-[13px] font-medium">Area
+            <Select value={areaOf(t.area).key} disabled={pending} onChange={(e) => save({ area: e.target.value as Area })}>
+              {AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
+            <Select value={t.assignee ?? ""} disabled={pending} onChange={(e) => save({ assignee: e.target.value || null })}>
+              <option value="">Nobody yet</option>
+              {t.assignee && !person(p, t.assignee) && <option value={t.assignee}>{nameOf(t.assignee)}</option>}
+              {p.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-[13px] font-medium">Due
+            <Input type="date" value={t.due_date ?? ""} disabled={pending} onChange={(e) => save({ due_date: e.target.value })} />
+          </label>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={t.priority} disabled={pending} onChange={(e) => save({ priority: e.target.value as Priority })}>
               {(["high", "normal", "low"] as const).map((x) => <option key={x} value={x}>{x === "high" ? "🔴 Urgent" : PRIORITY_LABEL[x]}</option>)}
             </Select>
           </label>
         </div>
+
+        {(t.target ?? 1) > 1 && t.status !== "done" && (countsItself(t.source_key)
+          ? <p className="rounded-control bg-sidebar px-3 py-2 text-[13px] text-body">{t.target} this month. Counted by itself when content is marked published.</p>
+          : <div className="flex items-center gap-3 text-[13px]"><span className="font-semibold">Made</span>
+              <button type="button" aria-label="One less" disabled={pending || !(t.made ?? 0)} onClick={() => run(() => setMade(t.id, (t.made ?? 0) - 1))} className="size-8 rounded-control border border-field bg-white font-semibold disabled:opacity-40">−</button>
+              <span className="tabular-nums">{t.made ?? 0} of {t.target}</span>
+              <button type="button" aria-label="One more" disabled={pending || (t.made ?? 0) >= (t.target ?? 1)} onClick={() => run(() => setMade(t.id, (t.made ?? 0) + 1))} className="size-8 rounded-control border border-field bg-white font-semibold disabled:opacity-40">+</button>
+            </div>)}
 
         {!editing && t.links?.length > 0 && (
           <div className="flex flex-wrap gap-2">
@@ -434,9 +465,10 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
 
 
         {canSubmit && (
-          <div>
-            <button type="button" disabled={pending} onClick={() => run(() => submitTask(t.id, "", ""))}
-              className="h-[38px] rounded-control bg-[#5B3FA6] px-4 font-semibold text-white hover:bg-[#4A3290] disabled:opacity-60">Ready for review</button>
+          <div className="flex flex-wrap gap-2">
+            {needsReview(t.area) && <button type="button" disabled={pending} onClick={() => run(() => submitTask(t.id, "", ""))}
+              className="h-[38px] rounded-control bg-[#5B3FA6] px-4 font-semibold text-white hover:bg-[#4A3290] disabled:opacity-60">Ready for review</button>}
+            {canFinish(t, p.me, p.isAdmin) && <Button variant={needsReview(t.area) ? "secondary" : "primary"} className="h-[38px]" disabled={pending} onClick={() => run(() => finishTask(t.id))}>Mark done</Button>}
           </div>
         )}
 
@@ -455,7 +487,7 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
         )}
 
         {t.status === "review" && !p.isAdmin && <p className="rounded-control bg-sidebar px-3.5 py-3 text-[13px] text-body">Sent for review. Lovro will approve it or send it back with feedback here.</p>}
-        {t.status === "done" && <p className="rounded-control bg-[#EEF7F1] px-3.5 py-3 text-[13px] text-forest">Approved and done{t.done_at ? ` · ${whenLabel(t.done_at, p.now)}` : ""}.</p>}
+        {t.status === "done" && <p className="rounded-control bg-[#EEF7F1] px-3.5 py-3 text-[13px] text-forest">Done{t.done_at ? ` · ${whenLabel(t.done_at, p.now)}` : ""}.</p>}
 
         <div className="flex flex-col gap-2.5">
           <h3 className="text-[13px] font-semibold">History</h3>
@@ -498,11 +530,10 @@ function Drawer({ t, p, items, events, nameOf, focus, onMove, onClose, onChanged
   );
 }
 
-function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { title: string; client: string; kind: TaskKind }; onClose: () => void; onCreated: (id: string, m?: string) => void }) {
-  const dev = p.team.find((m) => !m.admin && /james/i.test(m.name)) ?? p.team.find((m) => !m.admin);
+function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { title: string; client: string; kind: TaskKind; area: Area }; onClose: () => void; onCreated: (id: string, m?: string) => void }) {
   const [v, setV] = useState<TaskInput>({
-    kind: init.kind, client_id: init.client || null, title: init.title, description: "", due_date: "", priority: "normal",
-    assignee: dev?.id ?? p.me, links: "", template: "website",
+    area: init.area, kind: init.kind, client_id: init.client || null, title: init.title, description: "", due_date: "", priority: "normal",
+    assignee: null, links: "", template: "website",
   });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -522,8 +553,14 @@ function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { ti
           <h2 id="new-task" className="text-lg font-semibold">New task</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-control hover:bg-[#F1F2F4]"><Icon name="close" size={16} /></button>
         </div>
-        <div role="group" aria-label="Size" className="grid grid-cols-2 gap-2">
-          {([["project", "Project", "A website, landing page, redesign. Gets a checklist."], ["fix", "Small fix", "A bug, a text change, an extra."]] as const).map(([k, label, hint]) => {
+        <div role="group" aria-label="Area" className="flex flex-wrap gap-1.5">
+          {AREAS.map((a) => (
+            <button key={a.key} type="button" aria-pressed={v.area === a.key} onClick={() => setV({ ...v, area: a.key, kind: a.key === "dev" ? v.kind : "fix" })}
+              className={`h-8 rounded-full border px-3 text-[13px] font-medium ${v.area === a.key ? "border-forest bg-forest text-white" : "border-field bg-white text-ink"}`}>{a.label}</button>
+          ))}
+        </div>
+        {v.area === "dev" && <div role="group" aria-label="Size" className="grid grid-cols-2 gap-2">
+          {([["project", "Project", "A website, landing page, redesign. Gets a checklist."], ["fix", "Small task", "A bug, a text change, an extra."]] as const).map(([k, label, hint]) => {
             const on = v.kind === k;
             return (
               <button key={k} type="button" aria-pressed={on} onClick={() => setV({ ...v, kind: k })}
@@ -532,7 +569,7 @@ function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { ti
               </button>
             );
           })}
-        </div>
+        </div>}
         <label className="flex flex-col gap-1 text-[13px] font-medium">Client
           <Select value={v.client_id ?? ""} onChange={(e) => setV({ ...v, client_id: e.target.value || null })}>
             <option value="">Choose a client…</option>
@@ -540,7 +577,7 @@ function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { ti
           </Select>
         </label>
         <label className="flex flex-col gap-1 text-[13px] font-medium">Title
-          <Input autoFocus value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder={v.kind === "project" ? "e.g. New website, Kilimanjaro landing page" : "e.g. Fix the contact form on mobile"} />
+          <Input autoFocus value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder={v.kind === "project" ? "e.g. New website, Kilimanjaro landing page" : v.area === "dev" ? "e.g. Fix the contact form on mobile" : "e.g. New ad video"} />
         </label>
         {v.kind === "project" && (
           <div className="flex flex-col gap-1 text-[13px] font-medium">Start from
@@ -561,10 +598,16 @@ function NewTask({ p, start: init, onClose, onCreated }: { p: Props; start: { ti
         <label className="flex flex-col gap-1 text-[13px] font-medium">Links <span className="font-normal text-slate">(optional)</span>
           <Textarea rows={2} value={v.links} onChange={(e) => setV({ ...v, links: e.target.value })} placeholder={"Brief https://…\nFigma https://…"} />
         </label>
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
-            <span className="flex h-10 items-center rounded-control bg-sidebar px-3 font-normal">{dev?.name ?? "James"} (every task goes to him)</span>
-          </div>
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-[13px] font-medium">Assigned to
+            <Select value={v.assignee ?? ""} onChange={(e) => setV({ ...v, assignee: e.target.value || null })}>
+              <option value="">{p.team.find((m) => m.id === p.owners[v.area])?.name ?? "Nobody yet"} (owns {areaOf(v.area).label})</option>
+              {p.team.filter((m) => m.id !== p.owners[v.area]).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-[13px] font-medium">Due
+            <Input type="date" value={v.due_date} onChange={(e) => setV({ ...v, due_date: e.target.value })} />
+          </label>
           <label className="flex flex-col gap-1 text-[13px] font-medium">Priority
             <Select value={v.priority} onChange={(e) => setV({ ...v, priority: e.target.value as Priority })}>
               {(["normal", "high", "low"] as const).map((x) => <option key={x} value={x}>{x === "high" ? "🔴 Urgent" : PRIORITY_LABEL[x]}</option>)}

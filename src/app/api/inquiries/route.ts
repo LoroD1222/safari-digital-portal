@@ -38,6 +38,7 @@ const ALIASES: Record<string, string[]> = {
   fbp: ["fbp", "_fbp"],
   client_ip_address: ["client_ip_address"],
   client_user_agent: ["client_user_agent"],
+  website_meta_event_id: ["website_meta_event_id"],
   key: ["key", "form_key", "portal_key"],
   redirect: ["redirect", "_redirect", "_next"],
   honeypot: ["_gotcha", "website_url_confirm"],
@@ -136,7 +137,10 @@ async function handle(req: NextRequest, data: Record<string, unknown>) {
     client_ip_address: clientIp && isIP(clientIp) ? clientIp : undefined,
     client_user_agent: pick(data, "client_user_agent", 1000) ?? undefined,
   } : undefined;
-  after(() => sendInquiryEvent(inquiryId, "Lead", undefined, websiteUserData));
+  // A server forwarding the website's Lead ID already tracks this conversion.
+  const websiteEventId = headerKey ? pick(data, "website_meta_event_id", 100) : null;
+  const websiteTracksLead = websiteEventId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(websiteEventId);
+  if (!websiteTracksLead) after(() => sendInquiryEvent(inquiryId, "Lead", undefined, websiteUserData));
   after(() => emailNewInquiry(inquiryId));
   after(() => sendAutoReply(inquiryId));
   await logActivity({
